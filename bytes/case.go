@@ -8,14 +8,14 @@ import (
 // If b has no upper-case letter it is returned itself, not a copy, so a write to
 // the result then writes to b.
 func ToLower(b []byte) []byte {
-	return caseconv.ToLower(b)
+	return caseconv.ToLowerBytes(b)
 }
 
 // ToUpper converts an ASCII byte slice to upper-case without modifying the input.
 // If b has no lower-case letter it is returned itself, not a copy, so a write to
 // the result then writes to b.
 func ToUpper(b []byte) []byte {
-	return caseconv.ToUpper(b)
+	return caseconv.ToUpperBytes(b)
 }
 
 // Sub-word inputs convert in place here, not in caseconv: at these lengths the call

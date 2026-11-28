@@ -7,12 +7,12 @@ import (
 
 // ToLower converts an ASCII string to lower-case without modifying the input.
 func ToLower(s string) string {
-	return caseconv.ToLower(s)
+	return caseconv.ToLowerString(s)
 }
 
 // ToUpper converts an ASCII string to upper-case without modifying the input.
 func ToUpper(s string) string {
-	return caseconv.ToUpper(s)
+	return caseconv.ToUpperString(s)
 }
 
 // Sub-word inputs convert in place here, as in the bytes package, which has the measurement.
