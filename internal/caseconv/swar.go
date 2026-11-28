@@ -12,9 +12,11 @@ import (
 // WordLen is the SWAR word width in bytes, and the minimum length worth a call.
 const WordLen = swar.WordLen
 
-// ToLowerFrom returns a lower-cased copy of src. first must be FirstUpperIndex's
-// own result (0 <= first < len(src); a larger one silently mis-converts) and
-// len(src) >= WordLen. src is only read, so it may alias a string.
+// ToLowerFrom returns a lower-cased copy of src. first must not be above the
+// index of the first byte to convert, as FirstUpperIndex gives it: 0 <= first <
+// len(src), and a larger one silently mis-converts. A smaller one only converts
+// more of what a plain copy would do. len(src) >= WordLen. src is only read, so
+// it may alias a string.
 func ToLowerFrom(src []byte, first int) []byte {
 	n := len(src)
 	dst := make([]byte, n)
@@ -42,7 +44,7 @@ func ToLowerFrom(src []byte, first int) []byte {
 	return dst
 }
 
-// ToUpperFrom mirrors ToLowerFrom, with first from FirstLowerIndex.
+// ToUpperFrom mirrors ToLowerFrom, with first at or below FirstLowerIndex's result.
 func ToUpperFrom(src []byte, first int) []byte {
 	n := len(src)
 	dst := make([]byte, n)

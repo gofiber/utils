@@ -165,18 +165,17 @@ func Benchmark_ToLower(b *testing.B) {
 	}
 }
 
-// Test_Case_FirstChangePositions plants the single case-changing byte at
-// every position of every length up to 100, covering the caseconv scan's
-// 32-byte block loop, the word loop behind it, the overlapping tail, and the
-// identity path, against a byte-wise reference.
 // Benchmark_ToLower_Unchanged times what most calls are: an input with nothing to convert, of the
 // lengths a path, a host or a header value has.
 func Benchmark_ToLower_Unchanged(b *testing.B) {
 	for _, tc := range []struct{ name, input string }{
+		{"1B", "/"},
+		{"3B", "/v1"},
 		{"7B", "/health"},
 		{"10B", "/api/users"},
 		{"17B", "/api/v1/users/123"},
 		{"31B", "application/json; charset=utf-8"},
+		{"40B", "/api/v1/orders/2026-11-28/items/000042/x"},
 		{"50B", "/api/v1/users/550e8400-e29b-41d4-a716-446655440000"},
 		{"68B", "/api/v1/users/550e8400-e29b-41d4-a716-446655440000/avatars/large.png"},
 	} {
@@ -198,6 +197,10 @@ func Benchmark_ToLower_Unchanged(b *testing.B) {
 	}
 }
 
+// Test_Case_FirstChangePositions plants the single case-changing byte at
+// every position of every length up to 100, covering the caseconv scan's
+// 32-byte block loop, the word loop behind it, the overlapping tail, and the
+// identity path, against a byte-wise reference.
 func Test_Case_FirstChangePositions(t *testing.T) {
 	t.Parallel()
 	refLower := func(s string) string {
