@@ -6,6 +6,7 @@ package hugeslice
 import (
 	"math"
 	"os"
+	"runtime/debug"
 	"sync"
 	"testing"
 )
@@ -22,6 +23,12 @@ func Get(t testing.TB) []byte {
 	if os.Getenv("GOFIBER_TEST_HUGE_SLICES") == "" {
 		t.Skip("set GOFIBER_TEST_HUGE_SLICES=1 to scan a slice of math.MaxInt32 bytes")
 	}
-	once.Do(func() { buf = make([]byte, math.MaxInt32) })
+	once.Do(func() {
+		buf = make([]byte, math.MaxInt32)
+		// The slice is half of a 32-bit address space and is never freed. At the collector's
+		// usual pace the heap may double before the next cycle, which is all the space there is:
+		// the limit makes it collect in time, whatever the tests after this one allocate.
+		debug.SetMemoryLimit(math.MaxInt32 + 1<<30)
+	})
 	return buf
 }
