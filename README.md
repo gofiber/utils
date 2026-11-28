@@ -623,7 +623,11 @@ exactly the strings `netip.ParseAddr` accepts for the respective family
 (pinned by fuzzing) while reporting failure with a `bool` instead of a
 constructed error. Both take strings or byte slices, so fasthttp-style
 callers skip the `string` conversion entirely; remote-address and
-trusted-proxy checks parse an IP on every request in Fiber.
+trusted-proxy checks parse an IP on every request in Fiber. The one to
+three digits of an IPv4 octet are read where they stand, without a loop
+or a count of them: a second digit after a zero is a leading zero, and
+only a third can pass 255. `IsIPv4` is the same parse, and `IsIPv6`
+tells a hex digit with the lookup `ParseIPv6` uses.
 
 ## Header key canonicalization
 
