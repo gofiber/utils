@@ -1386,7 +1386,6 @@ func Test_parseInteger_EveryKind(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, uint64(127), n)
 	}
-	require.Equal(t, names[kindInt8], intParserNames[kindInt8])
 }
 
 func Test_ParseInts_StrconvParity_Boundaries(t *testing.T) {

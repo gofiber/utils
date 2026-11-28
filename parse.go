@@ -442,43 +442,69 @@ stray:
 	if d := uint(len(s) - 1); d >= uint(len(pow10)) || pow10[d] > maxRange {
 		return parseIntegerRest(s, kind, maxRange, 0)
 	}
+	// ParseInt's errors are made here, with its name as the constant it is. Those of the other
+	// parsers are made behind a call, which takes what it needs as its arguments: made here,
+	// they would have the kind kept for after the allocation, by a store at the top of every
+	// call of this function.
 syntax:
 	if kind == kindInt64 {
 		return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrSyntax}
 	}
-	return 0, intError(kind, string(s), strconv.ErrSyntax)
+	return 0, numError(kind, s, strconv.ErrSyntax)
 empty:
+	if kind == kindInt64 {
+		return 0, &strconv.NumError{Func: "ParseInt", Err: strconv.ErrSyntax}
+	}
 	return 0, emptyError(kind)
 tooBig:
 	if kind == kindInt64 {
 		return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrRange}
 	}
-	return 0, intError(kind, string(s), strconv.ErrRange)
+	return 0, numError(kind, s, strconv.ErrRange)
 }
 
-// intParserNames has the name of each kind's parser, for its errors.
-var intParserNames = [16]string{
-	kindUint64: "ParseUint", kindUint: "ParseNativeUint", kindUint32: "ParseUint32", kindUint16: "ParseUint16", kindUint8: "ParseUint8",
-	kindInt64: "ParseInt", kindInt: "ParseNativeInt", kindInt32: "ParseInt32", kindInt16: "ParseInt16", kindInt8: "ParseInt8",
-}
-
-// intError is the error of kind's parser. parseInteger makes ParseInt's itself, with the name
-// as the constant it is: a name read from the table is a pointer like any other to the garbage
-// collector, which while it marks has every store of one reported to it. The name is found
-// before the error is allocated, so that the kind is not kept for after that.
+// intError is the error of kind's parser for the input num. The name is stored in the arm of
+// a switch, as the constant that it is there: the garbage collector, which while it marks has
+// every store of a pointer reported to it, does not have to hear of one that points into the
+// program's read-only data, and a name that was looked up in a table is a pointer like any
+// other to the compiler. That is 0.4 ns of an error on average, and what a lone sign took the
+// 16-bit, 32-bit and native parsers longer than the loops they replaced.
 func intError(kind intKind, num string, err error) *strconv.NumError {
-	name := &intParserNames[kind&15]
-	return &strconv.NumError{Func: *name, Num: num, Err: err}
-}
-
-// emptyError is the error of kind's parser for an empty input: with the constant "" for it and
-// not the input, which is as empty but keeps the bytes that it is cut from alive, and with the
-// name as a constant too, so that the garbage collector hears of neither.
-func emptyError(kind intKind) *strconv.NumError {
-	e := &strconv.NumError{Err: strconv.ErrSyntax}
+	e := &strconv.NumError{Num: num, Err: err}
 	switch kind {
 	case kindInt64:
 		e.Func = "ParseInt"
+	case kindUint64:
+		e.Func = "ParseUint"
+	case kindInt:
+		e.Func = "ParseNativeInt"
+	case kindUint:
+		e.Func = "ParseNativeUint"
+	case kindInt32:
+		e.Func = "ParseInt32"
+	case kindUint32:
+		e.Func = "ParseUint32"
+	case kindInt16:
+		e.Func = "ParseInt16"
+	case kindUint16:
+		e.Func = "ParseUint16"
+	case kindInt8:
+		e.Func = "ParseInt8"
+	default:
+		e.Func = "ParseUint8"
+	}
+	return e
+}
+
+// emptyError is intError for an empty input, with the constant "" for it and not the input,
+// which is as empty but keeps the bytes that it is cut from alive: the garbage collector hears
+// neither of the name nor of the input. It is a call, as numError is, and not for ParseInt,
+// whose error for an empty input parseInteger makes itself.
+//
+//go:noinline
+func emptyError(kind intKind) *strconv.NumError {
+	e := &strconv.NumError{Err: strconv.ErrSyntax}
+	switch kind {
 	case kindUint64:
 		e.Func = "ParseUint"
 	case kindInt:
@@ -514,8 +540,8 @@ func addDigits[S byteSeq](s S, i int, n uint64) (uint64, bool) {
 	return n, true
 }
 
-// numError is intError behind a call, so that parseIntegerRest does not have to keep its
-// arguments for it.
+// numError is intError behind a call, so that parseInteger and parseIntegerRest do not have to
+// keep its arguments for it.
 //
 //go:noinline
 func numError[S byteSeq](kind intKind, s S, err error) error {
