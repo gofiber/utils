@@ -202,6 +202,40 @@ func Test_AppendJSONString_EveryRuneShape(t *testing.T) {
 	}
 }
 
+// appendJSONShort is sent ASCII with something to escape in under 8 bytes and anything of under
+// 4, but is right for whatever it is given: every shape of rune and every escape, in up to 7
+// bytes, behind a quote and with room for none, some and all of the result.
+func Test_AppendJSONString_ShortLoop(t *testing.T) {
+	t.Parallel()
+	pieces := []string{
+		"a", "~", `"`, `\`, "<", "&", "\n", "\t", "\b", "\f", "\r", "\x00", "\x1f", "\x7f",
+		"\u00e9", "\u65e5", "\u2028", "\u2029", "\U0001f600", "\U0010ffff",
+		"\x80", "\xc3", "\xe6\x97", "\xf0\x9f\x98", "\xf4\x90\x80\x80", "\xf0\x80\x80\x80", "\xff",
+	}
+	var inputs []string
+	for _, a := range pieces {
+		inputs = append(inputs, a)
+		for _, b := range pieces {
+			inputs = append(inputs, a+b)
+			for _, c := range []string{"x", `"`, "\u00e9", "\xff"} {
+				inputs = append(inputs, a+b+c, c+a+b)
+			}
+		}
+	}
+	for _, in := range inputs {
+		if len(in) > 7 {
+			continue
+		}
+		want := jsonStringReference(in)
+		for _, spare := range []int{0, 1, len(want) - 1, len(want) + 8} {
+			dst := append(make([]byte, 0, 1+spare), '"')
+			if got := string(appendJSONShort(dst, []byte(in))); got != want {
+				t.Fatalf("appendJSONShort(%q) with %d spare bytes = %s, want %s", in, spare, got, want)
+			}
+		}
+	}
+}
+
 func Benchmark_AppendJSONString(b *testing.B) {
 	inputs := []struct {
 		name  string
