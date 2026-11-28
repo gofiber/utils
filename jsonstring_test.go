@@ -2,6 +2,7 @@ package utils
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -97,6 +98,37 @@ func assertJSONStringReference(t *testing.T, in string) {
 	if got := string(AppendJSONString(nil, []byte(in))); got != want {
 		t.Fatalf("AppendJSONString([]byte(%q)) = %s, want %s", in, got, want)
 	}
+
+	// Behind a prefix, with room to spare, with exactly the room the result takes and with one
+	// byte less: the prefix stays, and where the result fits nothing is written behind it, in
+	// capacity that may hold bytes of the caller's.
+	const (
+		prefix = `{"k":`
+		canary = 0xA5
+	)
+	buf := make([]byte, len(prefix)+len(want)+16)
+	for _, spare := range []int{len(want) + 8, len(want), len(want) - 1} {
+		for i := range buf {
+			buf[i] = canary
+		}
+		copy(buf, prefix)
+		got := AppendJSONString(buf[:len(prefix):len(prefix)+spare], in)
+		if string(got) != prefix+want {
+			t.Fatalf("AppendJSONString(%q, %q) with %d spare bytes = %s, want %s", prefix, in, spare, got, prefix+want)
+		}
+		behind := len(prefix) + spare
+		if spare >= len(want) {
+			behind = len(prefix) + len(want)
+			if &got[0] != &buf[0] {
+				t.Fatalf("AppendJSONString(%q, %q) with %d spare bytes left the buffer it fits in", prefix, in, spare)
+			}
+		}
+		for i := behind; i < len(buf); i++ {
+			if buf[i] != canary {
+				t.Fatalf("AppendJSONString(%q, %q) with %d spare bytes wrote byte %d, behind its result", prefix, in, spare, i)
+			}
+		}
+	}
 }
 
 // The reference itself is json.Marshal wherever Marshal still escapes an invalid byte.
@@ -175,9 +207,14 @@ func Benchmark_AppendJSONString(b *testing.B) {
 		name  string
 		value string
 	}{
+		{"clean-2B", "id"},
+		{"clean-7B", "message"},
+		{"clean-12B", "content-type"},
 		{"clean-16B", "GET /index.html"},
 		{"clean-64B", strings.Repeat("clean-log", 7) + "x"},
+		{"escaped-7B", `{"a":1}`},
 		{"escaped-64B", strings.Repeat(`says "hi" `, 6) + "done"},
+		{"unicode-6B", "日本"},
 		{"unicode-64B", strings.Repeat("café 日本 ", 6) + "end"},
 	}
 	for _, input := range inputs {
@@ -204,4 +241,43 @@ func Benchmark_AppendJSONString(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Benchmark_AppendJSONString_Mixed appends 1024 values of 1 to 24 bytes in turn, one in eight of
+// them with a quote to escape: the lengths change from call to call, as they do in a real
+// document, so that the branches on them are not learned as they are with one input.
+func Benchmark_AppendJSONString_Mixed(b *testing.B) {
+	const letters = "abcdefghijklmnopqrstuvwxyz_-0123456789"
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed sequence for a benchmark, not a secret
+	// A power of two of them: the index wraps with a mask.
+	values := make([]string, 1024)
+	for i := range values {
+		buf := make([]byte, 1+rng.IntN(24))
+		for j := range buf {
+			buf[j] = letters[rng.IntN(len(letters))]
+		}
+		if rng.IntN(8) == 0 {
+			buf[rng.IntN(len(buf))] = '"'
+		}
+		values[i] = string(buf)
+	}
+	dst := make([]byte, 0, 64)
+	b.Run("fiber", func(b *testing.B) {
+		b.ReportAllocs()
+		i := 0
+		for b.Loop() {
+			dst = AppendJSONString(dst[:0], values[i&(len(values)-1)])
+			i++
+		}
+	})
+	b.Run("default", func(b *testing.B) {
+		b.ReportAllocs()
+		i := 0
+		for b.Loop() {
+			if _, err := json.Marshal(values[i&(len(values)-1)]); err != nil {
+				b.Fatal(err)
+			}
+			i++
+		}
+	})
 }

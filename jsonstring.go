@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"encoding/binary"
 	"slices"
 	"unicode/utf8"
 
@@ -30,46 +31,106 @@ func buildJSONSafeTable() [256]bool {
 // \u00XX, U+2028 and U+2029 are escaped, and each invalid UTF-8 byte becomes the six characters
 // \ufffd. That is byte-identical to json.Marshal of s through Go 1.26; from Go 1.27 Marshal writes
 // a raw U+FFFD for an invalid byte instead, and both decode to the same string. dst must not alias
-// s. One too small for s and its quotes grows once, to hold them, and with the escapes as append
-// does.
+// s. One too small for an s of 7 bytes or more and its quotes grows once, to hold them, and with
+// the escapes as append does. Nothing is written to dst behind the result, in capacity that may
+// hold bytes of the caller's.
 func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 	bs := unsafeconv.Bytes(s)
 	n := len(bs)
-	dst = slices.Grow(dst, n+2)
-	dst = append(dst, '"')
-	start, i := 0, 0
-	// Up to the first byte that needs anything, two words per branch: most inputs have none.
-	for ; i <= n-16; i += 16 {
-		w := bs[i : i+16]
-		if jsonUnsafeMask(swar.Load8(w, 0))|jsonUnsafeMask(swar.Load8(w, 8)) != 0 {
-			break
+	// i is the first byte that needs anything, n if there is none, as in most inputs.
+	i := 0
+	if n < 16 {
+		// Under 16 bytes, as a key and many a value have, the input is one or two words, read as
+		// windows that overlap. With nothing to escape they are stored behind the opening quote
+		// as they were read, and the closing one behind them: no append and no call to copy
+		// them. A first byte that needs something, as text outside ASCII starts with, is seen
+		// before the words are read.
+		if n > 6 {
+			// An append takes 8 bytes at the least, which hold up to 6 and their quotes: only
+			// above that is there an allocation for Grow to save.
+			dst = slices.Grow(dst, n+2)
+		}
+		dst = append(dst, '"')
+		l := len(dst)
+		switch {
+		case n == 0:
+			return append(dst, '"')
+		case !jsonSafeTable[bs[0]]:
+			// i is 0, with no more read than that byte.
+		case n < 4:
+			// The first, the middle and the last byte are all there are.
+			b1, b2 := bs[n>>1], bs[n-1]
+			if !jsonSafeTable[b1] || !jsonSafeTable[b2] {
+				for i = 1; jsonSafeTable[bs[i]]; {
+					i++
+				}
+				break
+			}
+			if i = n; cap(dst)-l > n {
+				d := dst[l : l+n+1]
+				d[0], d[n>>1], d[n-1], d[n] = bs[0], b1, b2, '"'
+				return dst[:l+n+1]
+			}
+		case n < 8:
+			// The upper lanes are the last four bytes, and no lane at all, lane 8, is n.
+			lo, hi := load4(bs, 0), load4(bs, n-4)
+			if i = swar.FirstLane(jsonUnsafeMask(uint64(lo) | uint64(hi)<<32)); i >= 4 {
+				i += n - 8
+			}
+			if i == n && cap(dst)-l > n {
+				d := dst[l : l+n+1]
+				binary.LittleEndian.PutUint32(d, lo)
+				binary.LittleEndian.PutUint32(d[n-4:], hi)
+				d[n] = '"'
+				return dst[:l+n+1]
+			}
+		default:
+			w0, w1 := swar.Load8(bs, 0), swar.Load8(bs, n-8)
+			if i = swar.FirstLane(jsonUnsafeMask(w0)); i == 8 {
+				i = n - 8 + swar.FirstLane(jsonUnsafeMask(w1))
+			}
+			if i == n && cap(dst)-l > n {
+				d := dst[l : l+n+1]
+				swar.Store8(d, 0, w0)
+				swar.Store8(d, n-8, w1)
+				d[n] = '"'
+				return dst[:l+n+1]
+			}
+		}
+	} else {
+		dst = slices.Grow(dst, n+2)
+		dst = append(dst, '"')
+		// Two words per branch, and then the last two as they come: they may overlap each other
+		// and bytes seen before, which were clean.
+		found := false
+		for ; i <= n-16; i += 16 {
+			w := bs[i : i+16]
+			m0, m1 := jsonUnsafeMask(swar.Load8(w, 0)), jsonUnsafeMask(swar.Load8(w, 8))
+			if m0|m1 != 0 {
+				if m0 == 0 {
+					i, m0 = i+8, m1
+				}
+				i += swar.FirstLane(m0)
+				found = true
+				break
+			}
+		}
+		if !found && i < n {
+			at := min(i, n-8)
+			m0, m1 := jsonUnsafeMask(swar.Load8(bs, at)), jsonUnsafeMask(swar.Load8(bs, n-8))
+			switch {
+			case m0 != 0:
+				i = at + swar.FirstLane(m0)
+			case m1 != 0:
+				i = n - 8 + swar.FirstLane(m1)
+			default:
+				i = n
+			}
 		}
 	}
-scan:
+	start := 0
+escape:
 	for i < n {
-		switch {
-		case i <= n-8:
-			m := jsonUnsafeMask(swar.Load8(bs, i))
-			if m == 0 {
-				i += 8
-				continue
-			}
-			i += swar.FirstLane(m)
-		case n >= 8:
-			// The last word overlaps bytes already scanned: they are shifted out, and the zero
-			// lanes that come in above the rest are masked.
-			rest := uint(n - i)
-			m := jsonUnsafeMask(swar.Load8(bs, n-8)>>(8*(8-rest))) & (1<<(8*rest) - 1)
-			if m == 0 {
-				break scan
-			}
-			i += swar.FirstLane(m)
-		default:
-			if jsonSafeTable[bs[i]] {
-				i++
-				continue
-			}
-		}
 		c := bs[i]
 		if c < utf8.RuneSelf {
 			dst = append(dst, bs[start:i]...)
@@ -91,38 +152,62 @@ scan:
 			}
 			i++
 			start = i
-			continue
-		}
-		// A run of bytes of 0x80 or more is read here, rune by rune, without a scan for each.
-		// Well-formed two- and three-byte runes, as nearly all are, are told from their bytes;
-		// longer and malformed ones are utf8.DecodeRune's.
-		for {
-			switch {
-			case c >= 0xC2 && c <= 0xDF && i+1 < n && bs[i+1]&0xC0 == 0x80:
-				i += 2
-			case c >= 0xE0 && c <= 0xEF && i+2 < n && plainRune3(c, bs[i+1], bs[i+2]):
-				i += 3
-			default:
-				r, size := utf8.DecodeRune(bs[i:])
-				switch {
-				case r == utf8.RuneError && size == 1:
-					dst = append(dst, bs[start:i]...)
-					dst = append(dst, '\\', 'u', 'f', 'f', 'f', 'd')
-					i++
-					start = i
-				case r == '\u2028' || r == '\u2029':
-					dst = append(dst, bs[start:i]...)
-					dst = append(dst, '\\', 'u', '2', '0', '2', byte('8'+r-'\u2028'))
-					i += size
-					start = i
-				default:
-					i += size
-				}
-			}
-			if i >= n || bs[i] < utf8.RuneSelf {
+			if i == n {
 				break
 			}
-			c = bs[i]
+		} else {
+			// A run of bytes of 0x80 or more is read here, rune by rune, without a scan for each.
+			// Well-formed two- and three-byte runes, as nearly all are, are told from their
+			// bytes; longer and malformed ones are utf8.DecodeRune's.
+			for {
+				switch {
+				case c >= 0xC2 && c <= 0xDF && i+1 < n && bs[i+1]&0xC0 == 0x80:
+					i += 2
+				case c >= 0xE0 && c <= 0xEF && i+2 < n && plainRune3(c, bs[i+1], bs[i+2]):
+					i += 3
+				default:
+					r, size := utf8.DecodeRune(bs[i:])
+					switch {
+					case r == utf8.RuneError && size == 1:
+						dst = append(dst, bs[start:i]...)
+						dst = append(dst, '\\', 'u', 'f', 'f', 'f', 'd')
+						i++
+						start = i
+					case r == '\u2028' || r == '\u2029':
+						dst = append(dst, bs[start:i]...)
+						dst = append(dst, '\\', 'u', '2', '0', '2', byte('8'+r-'\u2028'))
+						i += size
+						start = i
+					default:
+						i += size
+					}
+				}
+				if i >= n {
+					break escape
+				}
+				if c = bs[i]; c < utf8.RuneSelf {
+					break
+				}
+			}
+		}
+		// On to the next byte that needs anything.
+		for ; i <= n-8; i += 8 {
+			if m := jsonUnsafeMask(swar.Load8(bs, i)); m != 0 {
+				i += swar.FirstLane(m)
+				continue escape
+			}
+		}
+		if start <= n-8 {
+			// The last word of an input with nothing escaped in its last 8 bytes so far. It
+			// overlaps bytes already scanned: they are shifted out, and the zero lanes that come
+			// in above the rest are flagged, so that the first of them is n.
+			i += swar.FirstLane(jsonUnsafeMask(swar.Load8(bs, n-8) >> (8 * uint(8-n+i))))
+			continue
+		}
+		// A byte at a time: an input of under 8 bytes, or what follows an escape in the last 8,
+		// where another one is likely and a table lookup finds it for less than a word.
+		for i < n && jsonSafeTable[bs[i]] {
+			i++
 		}
 	}
 	dst = append(dst, bs[start:]...)
