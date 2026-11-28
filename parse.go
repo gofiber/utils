@@ -23,36 +23,36 @@ type Unsigned interface {
 
 // ParseUint parses a decimal ASCII string or byte slice into a uint64, or returns 0 and an error.
 func ParseUint[S byteSeq](s S) (uint64, error) {
-	return parseInteger("ParseUint", s, unsignedInt, math.MaxUint64)
+	return parseInteger(s, kindUint64, math.MaxUint64)
 }
 
 // ParseNativeUint is ParseUint for a uint.
 func ParseNativeUint[S byteSeq](s S) (uint, error) {
-	n, err := parseInteger("ParseNativeUint", s, unsignedInt, math.MaxUint)
+	n, err := parseInteger(s, kindUint, math.MaxUint)
 	return uint(n), err
 }
 
 // ParseInt is ParseUint for an int64, with an optional sign.
 func ParseInt[S byteSeq](s S) (int64, error) {
-	n, err := parseInteger("ParseInt", s, signedInt, math.MaxInt64)
+	n, err := parseInteger(s, kindInt64, math.MaxInt64)
 	return int64(n), err
 }
 
 // ParseNativeInt is ParseInt for an int.
 func ParseNativeInt[S byteSeq](s S) (int, error) {
-	n, err := parseInteger("ParseNativeInt", s, signedInt, math.MaxInt)
+	n, err := parseInteger(s, kindInt, math.MaxInt)
 	return int(n), err
 }
 
 // ParseInt32 is ParseInt for an int32.
 func ParseInt32[S byteSeq](s S) (int32, error) {
-	n, err := parseInteger("ParseInt32", s, signedInt, math.MaxInt32)
+	n, err := parseInteger(s, kindInt32, math.MaxInt32)
 	return int32(n), err
 }
 
 // ParseInt16 is ParseInt for an int16.
 func ParseInt16[S byteSeq](s S) (int16, error) {
-	n, err := parseInteger("ParseInt16", s, signedInt, math.MaxInt16)
+	n, err := parseInteger(s, kindInt16, math.MaxInt16)
 	return int16(n), err
 }
 
@@ -99,19 +99,19 @@ func ParseInt8[S byteSeq](s S) (int8, error) {
 		return int8(n), nil
 	}
 
-	n, err := parseInteger("ParseInt8", s, signedInt, math.MaxInt8)
+	n, err := parseInteger(s, kindInt8, math.MaxInt8)
 	return int8(n), err
 }
 
 // ParseUint32 is ParseUint for a uint32.
 func ParseUint32[S byteSeq](s S) (uint32, error) {
-	n, err := parseInteger("ParseUint32", s, unsignedInt, math.MaxUint32)
+	n, err := parseInteger(s, kindUint32, math.MaxUint32)
 	return uint32(n), err
 }
 
 // ParseUint16 is ParseUint for a uint16.
 func ParseUint16[S byteSeq](s S) (uint16, error) {
-	n, err := parseInteger("ParseUint16", s, unsignedInt, math.MaxUint16)
+	n, err := parseInteger(s, kindUint16, math.MaxUint16)
 	return uint16(n), err
 }
 
@@ -136,7 +136,7 @@ func ParseUint8[S byteSeq](s S) (uint8, error) {
 		return uint8(n), nil
 	}
 
-	n, err := parseInteger("ParseUint8", s, unsignedInt, math.MaxUint8)
+	n, err := parseInteger(s, kindUint8, math.MaxUint8)
 	return uint8(n), err
 }
 
@@ -146,6 +146,16 @@ func isEightDigits(w uint64) bool {
 		highNibbles = 0xF0F0F0F0F0F0F0F0
 		sixes       = 0x0606060606060606
 		threes      = 0x3333333333333333
+	)
+	return (w&highNibbles)|((w+sixes)&highNibbles)>>4 == threes
+}
+
+// isFourDigits is isEightDigits for four bytes.
+func isFourDigits(w uint32) bool {
+	const (
+		highNibbles = 0xF0F0F0F0
+		sixes       = 0x06060606
+		threes      = 0x33333333
 	)
 	return (w&highNibbles)|((w+sixes)&highNibbles)>>4 == threes
 }
@@ -162,150 +172,244 @@ func parse8Digits(w uint64) uint64 {
 	return ((w&pairMask)*mul1 + (w>>16&pairMask)*mul2) >> 32
 }
 
-// intKind is what parseInteger reads.
+// intKind is the parser that parseInteger reads for. Its lowest bit is set for a signed one.
 type intKind uint8
 
 const (
-	unsignedInt intKind = iota // digits
-	signedInt                  // digits after an optional sign
-	afterSign                  // the digits after that sign, for parseInteger itself, which has their error to give: this one's only says no
+	kindUint64 intKind = iota << 1
+	kindUint
+	kindUint32
+	kindUint16
+	kindUint8
+
+	kindSigned intKind = 1
+	kindInt64          = kindUint64 | kindSigned
+	kindInt            = kindUint | kindSigned
+	kindInt32          = kindUint32 | kindSigned
+	kindInt16          = kindUint16 | kindSigned
+	kindInt8           = kindUint8 | kindSigned
 )
 
-// parseInteger parses s into an integer of at most maxRange and, for a signedInt, of at least
+// parseInteger parses s into an integer of at most maxRange and, for a signed kind, of at least
 // -maxRange-1, as strconv.ParseUint and strconv.ParseInt do in base 10 but for the zero result of
 // an error. It returns the two's-complement bits, which each parser above converts to its own
 // type: they are plain forwarding calls to this one body.
 //
-// The body holds what nearly every input is, 1 to 20 digits after an optional sign, and what
-// it calls for the rest it calls last, so that it keeps none of its arguments for after a call.
-func parseInteger[S byteSeq](fn string, s S, kind intKind, maxRange uint64) (uint64, error) {
-	tooBig := false  // digits and nothing else, of a value out of range
-	digits := len(s) // the bytes that should be digits: all of them, or all behind the sign
-	if kind == signedInt && len(s) > 1 && (s[0] == '-' || s[0] == '+') {
-		neg := s[0] == '-'
-		limit := maxRange // of the digits: a '-' in front of them raises it by one
-		if neg {
-			limit++
-		}
-		// Up to 8 digits after the sign are read here, as below: a second call costs more than
-		// they do. More of them are read by that call, like any others: only the limit and the
-		// result depend on the sign, and reading them here, from s[1:], would make every load of
-		// an unsigned input wait for s[0].
-		t := s[1:]
-		digits = len(t)
-		n, ok := uint64(0), false
-		switch k := len(t); {
-		case k < 4:
-			n, ok = addDigits(t, 0, 0)
-		case k < 8:
-			w := (uint64(load4(t, 0))|uint64(load4(t, k-4))<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k)
-			n, ok = parse8Digits(w), isEightDigits(w)
-		case k == 8:
-			w := swar.Load8(t, 0)
-			n, ok = parse8Digits(w), isEightDigits(w)
-		default:
-			var err error
-			if n, err = parseInteger(fn, t, afterSign, limit); err != nil {
-				tooBig = err == strconv.ErrRange //nolint:errorlint,err113 // parseInteger's own answer, never wrapped
-				break
+// The body holds what nearly every input is, 1 to 20 digits or a sign and up to 8, and the
+// errors of such an input, which it makes where it ends. It calls nothing before that, so that
+// it keeps none of its arguments for after a call.
+func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error) {
+	if kind&kindSigned != 0 && len(s) > 0 {
+		// One test of the first byte tells the input that most are, which starts with a digit,
+		// from one with a sign and from one that is no number.
+		if c := s[0]; c-'0' > 9 {
+			if len(s) == 1 || c != '-' && c != '+' {
+				goto syntax
 			}
-			ok = true
-		}
-		if ok {
-			if n <= limit {
-				if neg {
-					n = -n
+			// The digits after a sign are read here and not below, from s[1:], where the words of an
+			// input without a sign would wait for this test: up to 19, which a uint64 holds. More
+			// of them are parseIntegerRest's.
+			t := s[1:]
+			k := len(t)
+			if k > 19 {
+				return parseIntegerRest(s, kind, maxRange, 1)
+			}
+			var n uint64
+			var ok bool
+			switch {
+			case k < 4:
+				n, ok = addDigits(t, 0, 0)
+			case k < 8:
+				w := (uint64(load4(t, 0))|uint64(load4(t, k-4))<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k)
+				n, ok = parse8Digits(w), isEightDigits(w)
+			case k == 8:
+				w := swar.Load8(t, 0)
+				n, ok = parse8Digits(w), isEightDigits(w)
+			default:
+				// 9 to 19 digits: one or two words, and a last one that has the digits before it
+				// again, as '0's.
+				w := swar.Load8(t, 0)
+				n, ok = parse8Digits(w), isEightDigits(w)
+				left := k - 8
+				if left > 8 {
+					w = swar.Load8(t, 8)
+					n, ok = n*100000000+parse8Digits(w), ok && isEightDigits(w)
+					left -= 8
 				}
-				return n, nil
+				seen := uint64(1)<<(8*uint(8-left)) - 1
+				w = swar.Load8(t, k-8)&^seen | digitZeros&seen
+				n, ok = n*pow10[left&15]+parse8Digits(w), ok && isEightDigits(w)
 			}
-			tooBig = true
-		}
-	} else {
-		// A uint64 holds 19 digits and the 20 of its largest values, so the range is checked
-		// once, at the end.
-		switch k := len(s); {
-		case k < 4:
-			if n, ok := addDigits(s, 0, 0); ok && k > 0 {
-				if n <= maxRange {
-					return n, nil
+			if !ok {
+				// A byte that is no digit, behind too few digits to be out of range first: see below.
+				if pow10[k-1] > maxRange {
+					return parseIntegerRest(s, kind, maxRange, 1)
 				}
-				tooBig = true
+				goto syntax
 			}
-		case k < 8:
-			// 4 to 7 digits: two overlapping 4-byte windows, moved to the top lanes behind '0's.
-			w := (uint64(load4(s, 0))|uint64(load4(s, k-4))<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k)
-			if isEightDigits(w) {
-				if n := parse8Digits(w); n <= maxRange {
-					return n, nil
+			if c == '-' {
+				if n > maxRange+1 {
+					goto tooBig
 				}
-				tooBig = true
+				return -n, nil
 			}
-		case k <= 20:
-			w := swar.Load8(s, 0)
-			if !isEightDigits(w) {
-				break
+			if n > maxRange {
+				goto tooBig
 			}
-			n := parse8Digits(w)
-			read := 8
-			if k >= 16 {
-				w = swar.Load8(s, 8)
-				if !isEightDigits(w) {
-					break
-				}
-				n = n*100000000 + parse8Digits(w)
-				read = 16
-			}
-			if left := k - read; left >= 3 {
-				// The last word overlaps digits already read: '0's take their lanes.
-				seen := uint64(1)<<(8*uint(8-left)) - 1 // unsigned: no test for a negative shift
-				w = swar.Load8(s, k-8)&^seen | digitZeros&seen
-				if !isEightDigits(w) {
-					break
-				}
-				if k == 20 {
-					// The one length at which digits can leave a uint64.
-					hi, lo := bits.Mul64(n, pow10[4])
-					sum, carry := bits.Add64(lo, parse8Digits(w), 0)
-					if hi|carry != 0 {
-						tooBig = true
-						break
-					}
-					n = sum
-				} else {
-					n = n*pow10[left&7] + parse8Digits(w)
-				}
-			} else {
-				// One or two digits cost less a byte at a time.
-				var ok bool
-				if n, ok = addDigits(s, read, n); !ok {
-					break
-				}
-			}
-			if n <= maxRange {
-				return n, nil
-			}
-			tooBig = true
-		}
-		if kind == afterSign {
-			// The caller, above, has the error to give: it only needs to know which one.
-			if tooBig {
-				return 0, strconv.ErrRange
-			}
-			return 0, strconv.ErrSyntax
+			return n, nil
 		}
 	}
 
-	// Not a number of the type. strconv reads the digits as the unsigned type of the same
-	// width, and reports those above it before a byte behind them that is no digit: up to 20
-	// bytes that are not all digits are a syntax error for sure only where the digits before
-	// that byte are too few to be out of range.
-	switch {
-	case tooBig:
-		return 0, numError(fn, s, strconv.ErrRange)
-	case digits == 0 || digits <= 20 && pow10[digits-1] <= maxRange:
-		return 0, numError(fn, s, strconv.ErrSyntax)
+	// A uint64 holds 19 digits and the 20 of its largest values, so the range is checked once,
+	// at the end.
+	switch k := len(s); {
+	case k < 4:
+		n, ok := addDigits(s, 0, 0)
+		if !ok {
+			goto syntax // at most two digits stand before the byte, which are in range of every type
+		}
+		if k == 0 {
+			goto empty
+		}
+		if n > maxRange {
+			goto tooBig
+		}
+		return n, nil
+	case k < 8:
+		// 4 to 7 digits: two 4-byte windows that overlap, tested one after the other, as a byte
+		// that is no digit mostly stands at the front, and then moved to the top lanes of one
+		// word, behind '0's.
+		lo := load4(s, 0)
+		if !isFourDigits(lo) {
+			goto strayIn7
+		}
+		hi := load4(s, k-4)
+		if !isFourDigits(hi) {
+			goto strayIn7
+		}
+		n := parse8Digits((uint64(lo)|uint64(hi)<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k))
+		if n > maxRange {
+			goto tooBig
+		}
+		return n, nil
+	case k <= 20:
+		w := swar.Load8(s, 0)
+		if !isEightDigits(w) {
+			goto stray
+		}
+		n := parse8Digits(w)
+		read := 8
+		if k >= 16 {
+			w = swar.Load8(s, 8)
+			if !isEightDigits(w) {
+				goto stray
+			}
+			n = n*100000000 + parse8Digits(w)
+			read = 16
+		}
+		if left := k - read; left >= 3 {
+			// The last word overlaps digits already read: '0's take their lanes.
+			seen := uint64(1)<<(8*uint(8-left)) - 1 // unsigned: no test for a negative shift
+			w = swar.Load8(s, k-8)&^seen | digitZeros&seen
+			if !isEightDigits(w) {
+				goto stray
+			}
+			if k == 20 {
+				// The one length at which digits can leave a uint64.
+				hi, lo := bits.Mul64(n, pow10[4])
+				sum, carry := bits.Add64(lo, parse8Digits(w), 0)
+				if hi|carry != 0 {
+					goto tooBig
+				}
+				n = sum
+			} else {
+				n = n*pow10[left&7] + parse8Digits(w)
+			}
+		} else {
+			// One or two digits cost less a byte at a time.
+			var ok bool
+			if n, ok = addDigits(s, read, n); !ok {
+				goto stray
+			}
+		}
+		if n > maxRange {
+			goto tooBig
+		}
+		return n, nil
 	}
-	return parseIntegerRest(fn, s, kind, maxRange)
+	// Over 20 bytes, which are a number with zeros in front.
+	return parseIntegerRest(s, kind, maxRange, 0)
+
+strayIn7:
+	// A byte that is no digit, in 4 to 7 bytes: behind at most six digits, which are in range of
+	// every type of 32 bits and more.
+	if maxRange >= 999999 {
+		goto syntax
+	}
+stray:
+	// A byte that is no digit, in 4 to 20 bytes. strconv reads the digits as the unsigned type of
+	// the same width, and reports those above it before the byte behind them: this is a syntax
+	// error for sure only where the digits before that byte are too few to be out of range.
+	if d := uint(len(s) - 1); d >= uint(len(pow10)) || pow10[d] > maxRange {
+		return parseIntegerRest(s, kind, maxRange, 0)
+	}
+syntax:
+	if kind == kindInt64 {
+		return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrSyntax}
+	}
+	return 0, intError(kind, string(s), strconv.ErrSyntax)
+empty:
+	return 0, emptyError(kind)
+tooBig:
+	if kind == kindInt64 {
+		return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrRange}
+	}
+	return 0, intError(kind, string(s), strconv.ErrRange)
+}
+
+// intParserNames has the name of each kind's parser, for its errors.
+var intParserNames = [16]string{
+	kindUint64: "ParseUint", kindUint: "ParseNativeUint", kindUint32: "ParseUint32", kindUint16: "ParseUint16", kindUint8: "ParseUint8",
+	kindInt64: "ParseInt", kindInt: "ParseNativeInt", kindInt32: "ParseInt32", kindInt16: "ParseInt16", kindInt8: "ParseInt8",
+}
+
+// intError is the error of kind's parser. parseInteger makes ParseInt's itself, with the name
+// as the constant it is: a name read from the table is a pointer like any other to the garbage
+// collector, which while it marks has every store of one reported to it. The name is found
+// before the error is allocated, so that the kind is not kept for after that.
+func intError(kind intKind, num string, err error) *strconv.NumError {
+	name := &intParserNames[kind&15]
+	return &strconv.NumError{Func: *name, Num: num, Err: err}
+}
+
+// emptyError is the error of kind's parser for an empty input: with the constant "" for it and
+// not the input, which is as empty but keeps the bytes that it is cut from alive, and with the
+// name as a constant too, so that the garbage collector hears of neither.
+func emptyError(kind intKind) *strconv.NumError {
+	e := &strconv.NumError{Err: strconv.ErrSyntax}
+	switch kind {
+	case kindInt64:
+		e.Func = "ParseInt"
+	case kindUint64:
+		e.Func = "ParseUint"
+	case kindInt:
+		e.Func = "ParseNativeInt"
+	case kindUint:
+		e.Func = "ParseNativeUint"
+	case kindInt32:
+		e.Func = "ParseInt32"
+	case kindUint32:
+		e.Func = "ParseUint32"
+	case kindInt16:
+		e.Func = "ParseInt16"
+	case kindUint16:
+		e.Func = "ParseUint16"
+	case kindInt8:
+		e.Func = "ParseInt8"
+	default:
+		e.Func = "ParseUint8"
+	}
+	return e
 }
 
 // addDigits appends the digits s[i:] to n, and reports false at a byte that is not one. Its
@@ -321,55 +425,66 @@ func addDigits[S byteSeq](s S, i int, n uint64) (uint64, bool) {
 	return n, true
 }
 
-// numError is the error of fn for s, made behind a call so that parseInteger does not have to
-// keep them for it.
+// numError is intError behind a call, so that parseIntegerRest does not have to keep its
+// arguments for it.
 //
 //go:noinline
-func numError[S byteSeq](fn string, s S, err error) error {
-	return &strconv.NumError{Func: fn, Num: string(s), Err: err}
+func numError[S byteSeq](kind intKind, s S, err error) error {
+	return intError(kind, string(s), err)
 }
 
 // parseIntegerRest is strconv's reading of what parseInteger does not settle: an input of over 20
-// bytes, which is valid with zeros in front, and one with a byte that is no digit behind enough
-// digits to be out of range before it.
-func parseIntegerRest[S byteSeq](fn string, s S, kind intKind, maxRange uint64) (uint64, error) {
-	i, neg, limit, digitsMax := 0, false, maxRange, maxRange
-	if kind == signedInt {
+// bytes, or of over 19 behind a sign, which is a number with zeros in front, and one with a byte
+// that is no digit behind enough digits to be out of range before it. i is 1 if s[0] is a sign,
+// which parseInteger has found out, and else 0.
+func parseIntegerRest[S byteSeq](s S, kind intKind, maxRange uint64, i int) (uint64, error) {
+	neg, limit, digitsMax := false, maxRange, maxRange
+	if kind&kindSigned != 0 {
 		digitsMax = maxRange<<1 | 1 // the unsigned type of the same width
-		if len(s) > 1 && (s[0] == '-' || s[0] == '+') {
-			i = 1
-			if neg = s[0] == '-'; neg {
-				limit++
-			}
+		if i != 0 && s[0] == '-' {
+			neg = true
+			limit++
 		}
 	}
-	// 8 digits a word while they cannot overflow, then one at a time.
+	// 8 digits a word while they cannot overflow: 16 behind any number of zeros, which are not
+	// counted. digits is never less than the digits that n has.
 	var n uint64
 	digits := 0
-	for ; digits < 16 && len(s)-i >= 8; digits, i = digits+8, i+8 {
+	for ; digits < 16 && len(s)-i >= 8; i += 8 {
 		w := swar.Load8(s, i)
 		if !isEightDigits(w) {
 			break
 		}
-		n = n*100000000 + parse8Digits(w)
+		if n = n*100000000 + parse8Digits(w); n != 0 {
+			digits += 8
+		}
 	}
+	// Then 3 to 7 last ones as a word that overlaps what was read, if that many fit as well.
+	if left := len(s) - i; left >= 3 && left < 8 && len(s) >= 8 && digits+left <= 19 {
+		seen := uint64(1)<<(8*uint(8-left)) - 1
+		if w := swar.Load8(s, len(s)-8)&^seen | digitZeros&seen; isEightDigits(w) {
+			n = n*pow10[left&7] + parse8Digits(w)
+			i = len(s)
+		}
+	}
+	// And one at a time, with a test of each from the nineteenth on.
 	for ; i < len(s); i++ {
 		c := s[i] - '0'
 		if c > 9 {
 			if n > digitsMax {
-				return 0, numError(fn, s, strconv.ErrRange)
+				return 0, numError(kind, s, strconv.ErrRange)
 			}
-			return 0, numError(fn, s, strconv.ErrSyntax)
+			return 0, numError(kind, s, strconv.ErrSyntax)
 		}
 		d := uint64(c)
 		if digits >= 19 && (n > maxUint64Cutoff || (n == maxUint64Cutoff && d > maxUint64Cutlim)) {
-			return 0, numError(fn, s, strconv.ErrRange)
+			return 0, numError(kind, s, strconv.ErrRange)
 		}
 		n = n*10 + d
 		digits++
 	}
 	if n > limit {
-		return 0, numError(fn, s, strconv.ErrRange)
+		return 0, numError(kind, s, strconv.ErrRange)
 	}
 	if neg {
 		n = -n

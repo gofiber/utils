@@ -1305,6 +1305,90 @@ func Test_ParseInts_StrconvParity_EveryLength(t *testing.T) {
 	}
 }
 
+// Behind a sign, up to 19 digits are read where they stand, as one, two or three words, and more
+// by the general reader, which also takes what has zeros in front: every length of each, with
+// every byte at every position and with the values around each width's limits.
+func Test_ParseInts_StrconvParity_SignedAndPadded(t *testing.T) {
+	t.Parallel()
+	const digits = "9081726354908172635490817263"
+	bytesThatMatter := []byte{0, '+', '-', '.', '/', '0', '5', '9', ':', '_', 'a', 0x80, 0xff}
+	for n := 1; n <= len(digits); n++ {
+		run := digits[:n]
+		for _, sign := range []string{"-", "+"} {
+			assertAllIntParity(t, sign+run)
+			for _, b := range bytesThatMatter {
+				c := string([]byte{b})
+				for at := range n {
+					assertAllIntParity(t, sign+run[:at]+c+run[at+1:])
+				}
+			}
+		}
+	}
+	values := []string{
+		"0", "7", "127", "128", "129", "255", "256", "32767", "32768", "32769", "65535", "65536",
+		"2147483647", "2147483648", "2147483649", "4294967295", "4294967296",
+		"9223372036854775807", "9223372036854775808", "9223372036854775809",
+		"18446744073709551615", "18446744073709551616", "99999999999999999999",
+	}
+	for _, value := range values {
+		for pad := 0; pad+len(value) <= 44; pad++ {
+			in := strings.Repeat("0", pad) + value
+			for _, sign := range []string{"", "-", "+"} {
+				assertAllIntParity(t, sign+in)
+			}
+			if pad%5 != 4 {
+				continue
+			}
+			// A byte that is no digit, in the zeros, between them and the value, and in it.
+			for _, at := range []int{0, pad / 2, pad - 1, pad, pad + len(value)/2, len(in) - 1} {
+				assertAllIntParity(t, in[:at]+"x"+in[at+1:])
+				assertAllIntParity(t, "-"+in[:at]+"x"+in[at+1:])
+			}
+		}
+	}
+}
+
+// Every kind has its parser's name in its errors, the 8-bit ones too, whose parsers send
+// parseInteger only what their own loops leave, and an input of under four bytes is checked
+// against the range that it is given.
+func Test_parseInteger_EveryKind(t *testing.T) {
+	t.Parallel()
+	names := map[intKind]string{
+		kindUint64: "ParseUint", kindUint: "ParseNativeUint", kindUint32: "ParseUint32", kindUint16: "ParseUint16", kindUint8: "ParseUint8",
+		kindInt64: "ParseInt", kindInt: "ParseNativeInt", kindInt32: "ParseInt32", kindInt16: "ParseInt16", kindInt8: "ParseInt8",
+	}
+	for kind, name := range names {
+		for _, tc := range []struct {
+			in  string
+			err error
+		}{
+			{"", strconv.ErrSyntax},
+			{"x", strconv.ErrSyntax},
+			{"12x4", strconv.ErrSyntax},
+			{"200", strconv.ErrRange},
+			{"2000", strconv.ErrRange},
+			{"0000000000000000000000200", strconv.ErrRange},
+		} {
+			for _, got := range []func() (uint64, error){
+				func() (uint64, error) { return parseInteger(tc.in, kind, 127) },
+				func() (uint64, error) { return parseInteger([]byte(tc.in), kind, 127) },
+			} {
+				n, err := got()
+				var num *strconv.NumError
+				require.ErrorAs(t, err, &num, "%s(%q)", name, tc.in)
+				require.Zero(t, n)
+				require.Equal(t, name, num.Func)
+				require.Equal(t, tc.in, num.Num)
+				require.Equal(t, tc.err, num.Err, "%s(%q)", name, tc.in)
+			}
+		}
+		n, err := parseInteger("127", kind, 127)
+		require.NoError(t, err)
+		require.Equal(t, uint64(127), n)
+	}
+	require.Equal(t, names[kindInt8], intParserNames[kindInt8])
+}
+
 func Test_ParseInts_StrconvParity_Boundaries(t *testing.T) {
 	t.Parallel()
 	var limits []*big.Int
