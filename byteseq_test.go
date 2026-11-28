@@ -433,22 +433,28 @@ func Benchmark_EqualFold_Short(b *testing.B) {
 		{"8B", "identity", "Identity"},
 		{"10B", "keep-alive", "Keep-Alive"},
 		{"16B", "application/json", "Application/JSON"},
+		// What most calls are: another length, the same length, or the very same bytes.
+		{"other-length", "deflate", "gzip"},
+		{"other-4B", "gzip", "zstd"},
+		{"same-4B", "gzip", "gzip"},
+		{"same-16B", "application/json", "application/json"},
 	}
 	var res bool
 	for _, input := range inputs {
+		want := strings.EqualFold(input.x, input.y)
 		b.Run(input.name+"/fiber", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				res = EqualFold(input.x, input.y)
 			}
-			require.True(b, res)
+			require.Equal(b, want, res)
 		})
 		b.Run(input.name+"/default", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				res = strings.EqualFold(input.x, input.y)
 			}
-			require.True(b, res)
+			require.Equal(b, want, res)
 		})
 	}
 }

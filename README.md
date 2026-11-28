@@ -491,7 +491,9 @@ and join the catalog above on its next regeneration.
 Two words are compared through their XOR instead of being folded each:
 they match when the lanes that differ do so in the case bit alone and
 hold a letter, so a word that differs anywhere else is rejected in two
-operations, and one in another case costs a single range test. A token
+operations, and one in another case costs a single range test, whose
+two sums are XORed for the letters and tested against the differing
+lanes where they are, without a mask or a shift of its own. A token
 of 4 to 7 bytes, as `bearer `, `basic `, `gzip` and `+json` are, is two
 overlapping 4-byte windows in one word for `EqualFold`, `HasPrefixFold`
 and `HasSuffixFold` alike, and `EqualFold` packs one of 1 to 3 bytes
