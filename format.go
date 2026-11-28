@@ -89,6 +89,20 @@ func digits8(n uint32) uint64 {
 	return q | (y-q*10)<<8                     // lane%10 into the upper byte
 }
 
+// digitsBuf is what uintToBuf fills, on a word boundary: its lane groups are stored and copied
+// out as words, and a byte array on its own may be laid out off one, next to the byte-sized
+// locals of its function, which costs AppendInt 7% (benchstat, Go 1.26, linux/amd64).
+type digitsBuf struct {
+	_ [0]uint64
+	b [digitsBufLen]byte
+}
+
+// digitsBuf32 is digitsBuf for uint32ToBuf.
+type digitsBuf32 struct {
+	_ [0]uint64
+	b [16]byte
+}
+
 // uintToBuf writes the digits of n >= 100 right-aligned into buf and returns
 // the index of the first digit.
 func uintToBuf(buf *[digitsBufLen]byte, n uint64) int {
@@ -126,71 +140,74 @@ func uint32ToBuf(buf *[16]byte, n uint32) int {
 }
 
 // FormatUint formats a uint64 as a decimal string.
-// It is faster than strconv.FormatUint for most inputs, and allocates nothing below 1000.
+// It is faster than strconv.FormatUint for most inputs, and allocates nothing below 1000: that
+// result is shared by every call and, from 100 on, part of the program's read-only data, so it
+// must not be written through an unsafe view such as UnsafeBytes gives.
 func FormatUint(n uint64) string {
+	if n < 100 {
+		return smallInts[n]
+	}
 	if n < 1000 {
-		if n < 100 {
-			return smallInts[n]
-		}
 		return digits3[3*n : 3*n+3]
 	}
-	var buf [digitsBufLen]byte
-	i := uintToBuf(&buf, n)
-	return string(buf[i:])
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, n)
+	return string(buf.b[i:])
 }
 
 // FormatInt formats an int64 as a decimal string.
-// It is faster than strconv.FormatInt for most inputs, and allocates nothing from -99 to 999.
+// It is faster than strconv.FormatInt for most inputs, and allocates nothing from -99 to 999:
+// that result is shared, as FormatUint's is, and must not be written either.
 func FormatInt(n int64) string {
 	if n >= 0 {
-		if n >= 1000 {
-			return FormatUint(uint64(n))
-		}
 		if n < 100 {
 			return smallInts[n] // inline: a FormatUint call would double the cost
 		}
-		return digits3[3*n : 3*n+3]
+		if n < 1000 {
+			return digits3[3*n : 3*n+3]
+		}
+		return FormatUint(uint64(n))
 	}
 	if n > -100 {
 		return smallNegInts[-n]
 	}
-	var buf [digitsBufLen]byte
-	i := uintToBuf(&buf, uint64(-n)) - 1 // uint64(-n) is the magnitude, math.MinInt64 included
-	buf[i] = '-'
-	return string(buf[i:])
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, uint64(-n)) - 1 // uint64(-n) is the magnitude, math.MinInt64 included
+	buf.b[i] = '-'
+	return string(buf.b[i:])
 }
 
-// FormatUint32 formats a uint32 as a decimal string.
+// FormatUint32 formats a uint32 as a decimal string, with FormatUint's shared results below 1000.
 func FormatUint32(n uint32) string {
+	if n < 100 {
+		return smallInts[n]
+	}
 	if n < 1000 {
-		if n < 100 {
-			return smallInts[n]
-		}
 		return digits3[3*n : 3*n+3]
 	}
-	var buf [16]byte
-	i := uint32ToBuf(&buf, n)
-	return string(buf[i:])
+	var buf digitsBuf32
+	i := uint32ToBuf(&buf.b, n)
+	return string(buf.b[i:])
 }
 
-// FormatInt32 formats an int32 as a decimal string.
+// FormatInt32 formats an int32 as a decimal string, with FormatInt's shared results from -99 to 999.
 func FormatInt32(n int32) string {
 	if n >= 0 {
-		if n >= 1000 {
-			return FormatUint32(uint32(n))
-		}
 		if n < 100 {
 			return smallInts[n]
 		}
-		return digits3[3*n : 3*n+3]
+		if n < 1000 {
+			return digits3[3*n : 3*n+3]
+		}
+		return FormatUint32(uint32(n))
 	}
 	if n > -100 {
 		return smallNegInts[-n]
 	}
-	var buf [16]byte
-	i := uint32ToBuf(&buf, uint32(-n)) - 1
-	buf[i] = '-'
-	return string(buf[i:])
+	var buf digitsBuf32
+	i := uint32ToBuf(&buf.b, uint32(-n)) - 1
+	buf.b[i] = '-'
+	return string(buf.b[i:])
 }
 
 // FormatUint16 formats a uint16 as a decimal string.
@@ -260,28 +277,28 @@ func AppendUint(dst []byte, n uint64) []byte {
 		lo := n - hi*100
 		return append(dst, decimalPairs[2*hi], decimalPairs[2*hi+1], decimalPairs[2*lo], decimalPairs[2*lo+1])
 	}
-	var buf [digitsBufLen]byte
-	i := uintToBuf(&buf, n)
-	return append(dst, buf[i:]...)
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, n)
+	return append(dst, buf.b[i:]...)
 }
 
 // AppendInt appends the decimal string representation of n to dst.
 func AppendInt(dst []byte, n int64) []byte {
 	if n >= 0 {
-		if n >= 1000 {
-			return AppendUint(dst, uint64(n))
-		}
 		if n < 100 {
 			return append(dst, smallInts[n]...)
 		}
-		d := digits3[3*n : 3*n+3] // here as in AppendUint: a status code is not worth the call
-		return append(dst, d[0], d[1], d[2])
+		if n < 1000 {
+			d := digits3[3*n : 3*n+3] // here as in AppendUint: a status code is not worth the call
+			return append(dst, d[0], d[1], d[2])
+		}
+		return AppendUint(dst, uint64(n))
 	}
 	if n > -100 {
 		return append(dst, smallNegInts[-n]...)
 	}
-	var buf [digitsBufLen]byte
-	i := uintToBuf(&buf, uint64(-n)) - 1
-	buf[i] = '-'
-	return append(dst, buf[i:]...)
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, uint64(-n)) - 1
+	buf.b[i] = '-'
+	return append(dst, buf.b[i:]...)
 }
