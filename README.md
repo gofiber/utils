@@ -636,8 +636,10 @@ values before and took a branch on every length, and a single clean value
 is paid by a value of under 8 bytes that has something to escape, when
 that one value is escaped again and again as a benchmark of a single
 input does: `{"a":1}` takes up to 4% more (18.1 ns to 18.6 ns in one
-measurement, 18.2 ns to 19.0 ns in another), and one that is an invalid
-byte, a four-byte rune or U+2028 takes 1 ns to 3 ns more, 12% to 28%.
+measurement, 18.2 ns to 19.0 ns in another), `"a`, `a&b` and `a\tb\tc`
+0.4 ns to 1 ns more, 3% to 10%, and a value that is an invalid byte, a
+four-byte rune or U+2028, or `a\xffb`, 1 ns to 3 ns more, 11% to 27%, and
+up to 4 ns into a `nil` dst.
 
 ## IP address parsing
 
@@ -774,7 +776,15 @@ gives. `AppendUint` and `AppendInt` write three- and four-digit values,
 as a status code or a port is, from the same tables, without the word of
 digits and the copy out of it; the buffer that longer values go through
 is kept on a word boundary, as its lane groups are stored and copied out
-as words. The output is pinned to `strconv` by a dense sweep
+as words. `FormatInt`, `FormatInt32` and `AppendInt` make these tests
+themselves and hand a longer positive value to the general path behind
+them, so that it is tested no more often than it was before the
+shortcuts: against the code without them, benchstat over six builds with
+different function layouts, five runs each, on an Intel Xeon @ 2.30GHz
+finds no value that `FormatInt` or `AppendInt` formats more than 2% slower,
+`AppendInt` 2% to 4% faster from five to eight digits, and `AppendUint`
+0.1 ns slower, 1.5%, at nine to thirteen digits, for the one test that
+sends the shorter values to the tables. The output is pinned to `strconv` by a dense sweep
 plus every decimal and lane-group boundary. `GetMIME` in the same spirit
 looks up extensions through a hash table keyed by the extension packed
 into one lower-cased word with its length in the top lane, so a hit is a
@@ -1483,6 +1493,12 @@ convert no change at 1 byte, -17% at 3, -62% at 7, -41% at 10, -21% at 17,
 -34% at 31, no change at 40, -14% at 50 and no change at 68, past the
 limit; `Benchmark_ToLower_Unchanged` in the `strings` package reproduces it,
 and its numbers are in the amd64 block of the decimal formatting section.
+A conversion, which allocates its result, stays within 5% of the scan's
+either way: where the first letter to convert stands late in an input of
+16, 17 or 33 bytes it takes 0.7 ns to 0.9 ns more, 3% to 4%, for the words
+that were tested ahead of it, and at most other lengths a little less. Of
+the inputs with nothing to convert, an empty byte slice takes 0.15 ns
+more and a byte slice of 65 to 128 bytes 0.3 ns, 2% to 4%.
 
 Comparing the base and head test binaries also showed the untouched
 `MemchrPair` kernel ~10% slower at 4KiB, purely because the linker had
