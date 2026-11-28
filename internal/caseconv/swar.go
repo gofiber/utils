@@ -17,7 +17,17 @@ const WordLen = swar.WordLen
 // len(src), and a larger one silently mis-converts. A smaller one only converts
 // more of what a plain copy would do. len(src) >= WordLen. src is only read, so
 // it may alias a string.
+//
+// The words are assembled from their bytes and swar.ToLowerWord is written out, so that every
+// line of the loop computes what it stores. A line that only calls inlined helpers, as
+// PutUint64(d, ToLowerWord(Uint64(s))) is, leaves a one-byte no-op for each of the three calls:
+// twelve a round of four words, close enough together for the speed of the loop to depend on
+// the address that the function was linked at.
 func ToLowerFrom(src []byte, first int) []byte {
+	const (
+		ge = (0x80 - 'A') * swar.Ones
+		gt = (0x80 - 'Z' - 1) * swar.Ones
+	)
 	n := len(src)
 	dst := make([]byte, n)
 
@@ -25,27 +35,42 @@ func ToLowerFrom(src []byte, first int) []byte {
 	copy(dst, src[:i])
 
 	for ; i <= n-4*WordLen; i += 4 * WordLen {
-		sw := src[i : i+4*WordLen : i+4*WordLen]
-		d := dst[i : i+4*WordLen : i+4*WordLen]
-		binary.LittleEndian.PutUint64(d[0:WordLen], swar.ToLowerWord(binary.LittleEndian.Uint64(sw[0:WordLen])))
-		binary.LittleEndian.PutUint64(d[WordLen:2*WordLen], swar.ToLowerWord(binary.LittleEndian.Uint64(sw[WordLen:2*WordLen])))
-		binary.LittleEndian.PutUint64(d[2*WordLen:3*WordLen], swar.ToLowerWord(binary.LittleEndian.Uint64(sw[2*WordLen:3*WordLen])))
-		binary.LittleEndian.PutUint64(d[3*WordLen:4*WordLen], swar.ToLowerWord(binary.LittleEndian.Uint64(sw[3*WordLen:4*WordLen])))
+		w := (*[4 * WordLen]byte)(src[i : i+4*WordLen])
+		d := (*[4 * WordLen]byte)(dst[i : i+4*WordLen])
+		w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+		w1 := uint64(w[8]) | uint64(w[9])<<8 | uint64(w[10])<<16 | uint64(w[11])<<24 | uint64(w[12])<<32 | uint64(w[13])<<40 | uint64(w[14])<<48 | uint64(w[15])<<56
+		w2 := uint64(w[16]) | uint64(w[17])<<8 | uint64(w[18])<<16 | uint64(w[19])<<24 | uint64(w[20])<<32 | uint64(w[21])<<40 | uint64(w[22])<<48 | uint64(w[23])<<56
+		w3 := uint64(w[24]) | uint64(w[25])<<8 | uint64(w[26])<<16 | uint64(w[27])<<24 | uint64(w[28])<<32 | uint64(w[29])<<40 | uint64(w[30])<<48 | uint64(w[31])<<56
+		l0, l1, l2, l3 := w0&swar.LowSeven, w1&swar.LowSeven, w2&swar.LowSeven, w3&swar.LowSeven
+		binary.LittleEndian.PutUint64(d[0:8], w0|((l0+ge)&^(l0+gt)&^w0&swar.HighBits)>>2)
+		binary.LittleEndian.PutUint64(d[8:16], w1|((l1+ge)&^(l1+gt)&^w1&swar.HighBits)>>2)
+		binary.LittleEndian.PutUint64(d[16:24], w2|((l2+ge)&^(l2+gt)&^w2&swar.HighBits)>>2)
+		binary.LittleEndian.PutUint64(d[24:32], w3|((l3+ge)&^(l3+gt)&^w3&swar.HighBits)>>2)
 	}
 	for ; i <= n-WordLen; i += WordLen {
-		binary.LittleEndian.PutUint64(dst[i:i+WordLen:i+WordLen], swar.ToLowerWord(binary.LittleEndian.Uint64(src[i:i+WordLen:i+WordLen])))
+		w := (*[WordLen]byte)(src[i : i+WordLen])
+		w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+		l0 := w0 & swar.LowSeven
+		binary.LittleEndian.PutUint64(dst[i:i+WordLen:i+WordLen], w0|((l0+ge)&^(l0+gt)&^w0&swar.HighBits)>>2)
 	}
 	if i == n {
 		return dst
 	}
 	// The overlapping tail word may re-cover bytes below first; harmless only
 	// because the fold leaves every byte under first unchanged.
-	binary.LittleEndian.PutUint64(dst[n-WordLen:n:n], swar.ToLowerWord(binary.LittleEndian.Uint64(src[n-WordLen:n:n])))
+	w := (*[WordLen]byte)(src[n-WordLen:])
+	w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+	l0 := w0 & swar.LowSeven
+	binary.LittleEndian.PutUint64(dst[n-WordLen:n:n], w0|((l0+ge)&^(l0+gt)&^w0&swar.HighBits)>>2)
 	return dst
 }
 
 // ToUpperFrom mirrors ToLowerFrom, with first at or below FirstLowerIndex's result.
 func ToUpperFrom(src []byte, first int) []byte {
+	const (
+		ge = (0x80 - 'a') * swar.Ones
+		gt = (0x80 - 'z' - 1) * swar.Ones
+	)
 	n := len(src)
 	dst := make([]byte, n)
 
@@ -53,21 +78,32 @@ func ToUpperFrom(src []byte, first int) []byte {
 	copy(dst, src[:i])
 
 	for ; i <= n-4*WordLen; i += 4 * WordLen {
-		sw := src[i : i+4*WordLen : i+4*WordLen]
-		d := dst[i : i+4*WordLen : i+4*WordLen]
-		binary.LittleEndian.PutUint64(d[0:WordLen], swar.ToUpperWord(binary.LittleEndian.Uint64(sw[0:WordLen])))
-		binary.LittleEndian.PutUint64(d[WordLen:2*WordLen], swar.ToUpperWord(binary.LittleEndian.Uint64(sw[WordLen:2*WordLen])))
-		binary.LittleEndian.PutUint64(d[2*WordLen:3*WordLen], swar.ToUpperWord(binary.LittleEndian.Uint64(sw[2*WordLen:3*WordLen])))
-		binary.LittleEndian.PutUint64(d[3*WordLen:4*WordLen], swar.ToUpperWord(binary.LittleEndian.Uint64(sw[3*WordLen:4*WordLen])))
+		w := (*[4 * WordLen]byte)(src[i : i+4*WordLen])
+		d := (*[4 * WordLen]byte)(dst[i : i+4*WordLen])
+		w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+		w1 := uint64(w[8]) | uint64(w[9])<<8 | uint64(w[10])<<16 | uint64(w[11])<<24 | uint64(w[12])<<32 | uint64(w[13])<<40 | uint64(w[14])<<48 | uint64(w[15])<<56
+		w2 := uint64(w[16]) | uint64(w[17])<<8 | uint64(w[18])<<16 | uint64(w[19])<<24 | uint64(w[20])<<32 | uint64(w[21])<<40 | uint64(w[22])<<48 | uint64(w[23])<<56
+		w3 := uint64(w[24]) | uint64(w[25])<<8 | uint64(w[26])<<16 | uint64(w[27])<<24 | uint64(w[28])<<32 | uint64(w[29])<<40 | uint64(w[30])<<48 | uint64(w[31])<<56
+		l0, l1, l2, l3 := w0&swar.LowSeven, w1&swar.LowSeven, w2&swar.LowSeven, w3&swar.LowSeven
+		binary.LittleEndian.PutUint64(d[0:8], w0&^(((l0+ge)&^(l0+gt)&^w0&swar.HighBits)>>2))
+		binary.LittleEndian.PutUint64(d[8:16], w1&^(((l1+ge)&^(l1+gt)&^w1&swar.HighBits)>>2))
+		binary.LittleEndian.PutUint64(d[16:24], w2&^(((l2+ge)&^(l2+gt)&^w2&swar.HighBits)>>2))
+		binary.LittleEndian.PutUint64(d[24:32], w3&^(((l3+ge)&^(l3+gt)&^w3&swar.HighBits)>>2))
 	}
 	for ; i <= n-WordLen; i += WordLen {
-		binary.LittleEndian.PutUint64(dst[i:i+WordLen:i+WordLen], swar.ToUpperWord(binary.LittleEndian.Uint64(src[i:i+WordLen:i+WordLen])))
+		w := (*[WordLen]byte)(src[i : i+WordLen])
+		w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+		l0 := w0 & swar.LowSeven
+		binary.LittleEndian.PutUint64(dst[i:i+WordLen:i+WordLen], w0&^(((l0+ge)&^(l0+gt)&^w0&swar.HighBits)>>2))
 	}
 	if i == n {
 		return dst
 	}
 	// See ToLowerFrom for why the overlapping store is harmless.
-	binary.LittleEndian.PutUint64(dst[n-WordLen:n:n], swar.ToUpperWord(binary.LittleEndian.Uint64(src[n-WordLen:n:n])))
+	w := (*[WordLen]byte)(src[n-WordLen:])
+	w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
+	l0 := w0 & swar.LowSeven
+	binary.LittleEndian.PutUint64(dst[n-WordLen:n:n], w0&^(((l0+ge)&^(l0+gt)&^w0&swar.HighBits)>>2))
 	return dst
 }
 

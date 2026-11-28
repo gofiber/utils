@@ -35,7 +35,7 @@ func ToLowerString(s string) string {
 			// 4 to 7 bytes are one word of two 4-byte windows that overlap, and are converted
 			// as that word.
 			w := uint64(load4(s, 0)) | uint64(load4(s, n-4))<<32
-			if upperMask(w) == 0 {
+			if upperBits(w)&swar.HighBits == 0 {
 				return s
 			}
 			w = swar.ToLowerWord(w)
@@ -68,12 +68,11 @@ func ToLowerString(s string) string {
 		}
 		return unsafeconv.UnsafeString(ToLowerFrom(src, first))
 	case n < 2*WordLen:
-		// 8 to 15 bytes are two words that overlap, and are converted as those.
-		first, last := swar.Load8(s, 0), swar.Load8(s, n-WordLen)
-		if upperMask(first)|upperMask(last) == 0 {
+		// 8 to 15 bytes are two words that overlap, read again to be converted.
+		if (upperBits(swar.Load8(s, 0))|upperBits(swar.Load8(s, n-WordLen)))&swar.HighBits == 0 {
 			return s
 		}
-		first, last = swar.ToLowerWord(first), swar.ToLowerWord(last)
+		first, last := swar.ToLowerWord(swar.Load8(s, 0)), swar.ToLowerWord(swar.Load8(s, n-WordLen))
 		dst := make([]byte, n)
 		binary.LittleEndian.PutUint64(dst, first)
 		binary.LittleEndian.PutUint64(dst[n-WordLen:], last)
@@ -83,40 +82,41 @@ func ToLowerString(s string) string {
 		// letter to convert, and then the others in one branch, the last ones overlapping the
 		// first.
 		a, b := s[:2*WordLen], s[n-2*WordLen:]
-		w0, w1, w2, w3 := swar.Load8(a, 0), swar.Load8(a, 8), swar.Load8(b, 0), swar.Load8(b, 8)
 		if n <= 4*WordLen {
-			// 16 to 32 bytes are these four words, and are converted as those.
-			if upperMask(w0) == 0 && upperMask(w1)|upperMask(w2)|upperMask(w3) == 0 {
+			// 16 to 32 bytes are four words, read again to be converted.
+			if upperBits(swar.Load8(a, 0))&swar.HighBits == 0 && (upperBits(swar.Load8(a, 8))|upperBits(swar.Load8(b, 0))|upperBits(swar.Load8(b, 8)))&swar.HighBits == 0 {
 				return s
 			}
-			w0, w1, w2, w3 = swar.ToLowerWord(w0), swar.ToLowerWord(w1), swar.ToLowerWord(w2), swar.ToLowerWord(w3)
 			dst := make([]byte, n)
-			binary.LittleEndian.PutUint64(dst, w0)
-			binary.LittleEndian.PutUint64(dst[WordLen:], w1)
-			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], w2)
-			binary.LittleEndian.PutUint64(dst[n-WordLen:], w3)
+			binary.LittleEndian.PutUint64(dst, swar.ToLowerWord(swar.Load8(a, 0)))
+			binary.LittleEndian.PutUint64(dst[WordLen:], swar.ToLowerWord(swar.Load8(a, 8)))
+			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], swar.ToLowerWord(swar.Load8(b, 0)))
+			binary.LittleEndian.PutUint64(dst[n-WordLen:], swar.ToLowerWord(swar.Load8(b, 8)))
 			return unsafeconv.UnsafeString(dst)
 		}
-		// 33 to 64 bytes: two or four more words from the front, and two more from the back
-		// from 49 on. With a letter to convert, the copy starts to convert at the first word
-		// that may hold one.
-		if upperMask(w0) != 0 {
+		// 33 to 64 bytes: three more words from the front, and two more from the back from 49
+		// on. With a letter to convert, the copy starts to convert at the first word that may
+		// hold one.
+		if upperBits(swar.Load8(a, 0))&swar.HighBits != 0 {
 			return unsafeconv.UnsafeString(ToLowerFrom(unsafeconv.UnsafeBytes(s), 0))
 		}
 		a = s[:4*WordLen]
-		front, back, last := upperMask(w1)|upperMask(swar.Load8(a, 16))|upperMask(swar.Load8(a, 24)), upperMask(w2), upperMask(w3)
+		front := (upperBits(swar.Load8(a, 8)) | upperBits(swar.Load8(a, 16)) | upperBits(swar.Load8(a, 24))) & swar.HighBits
+		back := upperBits(swar.Load8(b, 0)) & swar.HighBits
+		last := upperBits(swar.Load8(b, 8)) & swar.HighBits
 		if n > 6*WordLen {
 			b = s[n-4*WordLen:]
-			back |= upperMask(swar.Load8(b, 0)) | upperMask(swar.Load8(b, 8))
+			back |= (upperBits(swar.Load8(b, 0)) | upperBits(swar.Load8(b, 8))) & swar.HighBits
 		}
-		from := n - WordLen + swar.FirstLane(last) // the first letter itself, if it is in the last word
-		switch {
-		case front|back|last == 0:
+		if front|back|last == 0 {
 			return s
-		case front != 0:
-			from = WordLen
-		case back != 0:
+		}
+		from := WordLen
+		if front == 0 {
 			from = n - len(b)
+			if back == 0 {
+				from = n - WordLen + swar.FirstLane(last) // the first letter itself
+			}
 		}
 		return unsafeconv.UnsafeString(ToLowerFrom(unsafeconv.UnsafeBytes(s), from))
 	}
@@ -134,7 +134,7 @@ func ToLowerBytes(s []byte) []byte {
 			// 4 to 7 bytes are one word of two 4-byte windows that overlap, and are converted
 			// as that word.
 			w := uint64(load4(s, 0)) | uint64(load4(s, n-4))<<32
-			if upperMask(w) == 0 {
+			if upperBits(w)&swar.HighBits == 0 {
 				return s
 			}
 			w = swar.ToLowerWord(w)
@@ -167,12 +167,11 @@ func ToLowerBytes(s []byte) []byte {
 		}
 		return ToLowerFrom(src, first)
 	case n < 2*WordLen:
-		// 8 to 15 bytes are two words that overlap, and are converted as those.
-		first, last := swar.Load8(s, 0), swar.Load8(s, n-WordLen)
-		if upperMask(first)|upperMask(last) == 0 {
+		// 8 to 15 bytes are two words that overlap, read again to be converted.
+		if (upperBits(swar.Load8(s, 0))|upperBits(swar.Load8(s, n-WordLen)))&swar.HighBits == 0 {
 			return s
 		}
-		first, last = swar.ToLowerWord(first), swar.ToLowerWord(last)
+		first, last := swar.ToLowerWord(swar.Load8(s, 0)), swar.ToLowerWord(swar.Load8(s, n-WordLen))
 		dst := make([]byte, n)
 		binary.LittleEndian.PutUint64(dst, first)
 		binary.LittleEndian.PutUint64(dst[n-WordLen:], last)
@@ -182,40 +181,41 @@ func ToLowerBytes(s []byte) []byte {
 		// letter to convert, and then the others in one branch, the last ones overlapping the
 		// first.
 		a, b := s[:2*WordLen], s[n-2*WordLen:]
-		w0, w1, w2, w3 := swar.Load8(a, 0), swar.Load8(a, 8), swar.Load8(b, 0), swar.Load8(b, 8)
 		if n <= 4*WordLen {
-			// 16 to 32 bytes are these four words, and are converted as those.
-			if upperMask(w0) == 0 && upperMask(w1)|upperMask(w2)|upperMask(w3) == 0 {
+			// 16 to 32 bytes are four words, read again to be converted.
+			if upperBits(swar.Load8(a, 0))&swar.HighBits == 0 && (upperBits(swar.Load8(a, 8))|upperBits(swar.Load8(b, 0))|upperBits(swar.Load8(b, 8)))&swar.HighBits == 0 {
 				return s
 			}
-			w0, w1, w2, w3 = swar.ToLowerWord(w0), swar.ToLowerWord(w1), swar.ToLowerWord(w2), swar.ToLowerWord(w3)
 			dst := make([]byte, n)
-			binary.LittleEndian.PutUint64(dst, w0)
-			binary.LittleEndian.PutUint64(dst[WordLen:], w1)
-			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], w2)
-			binary.LittleEndian.PutUint64(dst[n-WordLen:], w3)
+			binary.LittleEndian.PutUint64(dst, swar.ToLowerWord(swar.Load8(a, 0)))
+			binary.LittleEndian.PutUint64(dst[WordLen:], swar.ToLowerWord(swar.Load8(a, 8)))
+			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], swar.ToLowerWord(swar.Load8(b, 0)))
+			binary.LittleEndian.PutUint64(dst[n-WordLen:], swar.ToLowerWord(swar.Load8(b, 8)))
 			return dst
 		}
-		// 33 to 64 bytes: two or four more words from the front, and two more from the back
-		// from 49 on. With a letter to convert, the copy starts to convert at the first word
-		// that may hold one.
-		if upperMask(w0) != 0 {
+		// 33 to 64 bytes: three more words from the front, and two more from the back from 49
+		// on. With a letter to convert, the copy starts to convert at the first word that may
+		// hold one.
+		if upperBits(swar.Load8(a, 0))&swar.HighBits != 0 {
 			return ToLowerFrom(s, 0)
 		}
 		a = s[:4*WordLen]
-		front, back, last := upperMask(w1)|upperMask(swar.Load8(a, 16))|upperMask(swar.Load8(a, 24)), upperMask(w2), upperMask(w3)
+		front := (upperBits(swar.Load8(a, 8)) | upperBits(swar.Load8(a, 16)) | upperBits(swar.Load8(a, 24))) & swar.HighBits
+		back := upperBits(swar.Load8(b, 0)) & swar.HighBits
+		last := upperBits(swar.Load8(b, 8)) & swar.HighBits
 		if n > 6*WordLen {
 			b = s[n-4*WordLen:]
-			back |= upperMask(swar.Load8(b, 0)) | upperMask(swar.Load8(b, 8))
+			back |= (upperBits(swar.Load8(b, 0)) | upperBits(swar.Load8(b, 8))) & swar.HighBits
 		}
-		from := n - WordLen + swar.FirstLane(last) // the first letter itself, if it is in the last word
-		switch {
-		case front|back|last == 0:
+		if front|back|last == 0 {
 			return s
-		case front != 0:
-			from = WordLen
-		case back != 0:
+		}
+		from := WordLen
+		if front == 0 {
 			from = n - len(b)
+			if back == 0 {
+				from = n - WordLen + swar.FirstLane(last) // the first letter itself
+			}
 		}
 		return ToLowerFrom(s, from)
 	}
@@ -233,7 +233,7 @@ func ToUpperString(s string) string {
 			// 4 to 7 bytes are one word of two 4-byte windows that overlap, and are converted
 			// as that word.
 			w := uint64(load4(s, 0)) | uint64(load4(s, n-4))<<32
-			if lowerMask(w) == 0 {
+			if lowerBits(w)&swar.HighBits == 0 {
 				return s
 			}
 			w = swar.ToUpperWord(w)
@@ -266,12 +266,11 @@ func ToUpperString(s string) string {
 		}
 		return unsafeconv.UnsafeString(ToUpperFrom(src, first))
 	case n < 2*WordLen:
-		// 8 to 15 bytes are two words that overlap, and are converted as those.
-		first, last := swar.Load8(s, 0), swar.Load8(s, n-WordLen)
-		if lowerMask(first)|lowerMask(last) == 0 {
+		// 8 to 15 bytes are two words that overlap, read again to be converted.
+		if (lowerBits(swar.Load8(s, 0))|lowerBits(swar.Load8(s, n-WordLen)))&swar.HighBits == 0 {
 			return s
 		}
-		first, last = swar.ToUpperWord(first), swar.ToUpperWord(last)
+		first, last := swar.ToUpperWord(swar.Load8(s, 0)), swar.ToUpperWord(swar.Load8(s, n-WordLen))
 		dst := make([]byte, n)
 		binary.LittleEndian.PutUint64(dst, first)
 		binary.LittleEndian.PutUint64(dst[n-WordLen:], last)
@@ -281,40 +280,41 @@ func ToUpperString(s string) string {
 		// letter to convert, and then the others in one branch, the last ones overlapping the
 		// first.
 		a, b := s[:2*WordLen], s[n-2*WordLen:]
-		w0, w1, w2, w3 := swar.Load8(a, 0), swar.Load8(a, 8), swar.Load8(b, 0), swar.Load8(b, 8)
 		if n <= 4*WordLen {
-			// 16 to 32 bytes are these four words, and are converted as those.
-			if lowerMask(w0) == 0 && lowerMask(w1)|lowerMask(w2)|lowerMask(w3) == 0 {
+			// 16 to 32 bytes are four words, read again to be converted.
+			if lowerBits(swar.Load8(a, 0))&swar.HighBits == 0 && (lowerBits(swar.Load8(a, 8))|lowerBits(swar.Load8(b, 0))|lowerBits(swar.Load8(b, 8)))&swar.HighBits == 0 {
 				return s
 			}
-			w0, w1, w2, w3 = swar.ToUpperWord(w0), swar.ToUpperWord(w1), swar.ToUpperWord(w2), swar.ToUpperWord(w3)
 			dst := make([]byte, n)
-			binary.LittleEndian.PutUint64(dst, w0)
-			binary.LittleEndian.PutUint64(dst[WordLen:], w1)
-			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], w2)
-			binary.LittleEndian.PutUint64(dst[n-WordLen:], w3)
+			binary.LittleEndian.PutUint64(dst, swar.ToUpperWord(swar.Load8(a, 0)))
+			binary.LittleEndian.PutUint64(dst[WordLen:], swar.ToUpperWord(swar.Load8(a, 8)))
+			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], swar.ToUpperWord(swar.Load8(b, 0)))
+			binary.LittleEndian.PutUint64(dst[n-WordLen:], swar.ToUpperWord(swar.Load8(b, 8)))
 			return unsafeconv.UnsafeString(dst)
 		}
-		// 33 to 64 bytes: two or four more words from the front, and two more from the back
-		// from 49 on. With a letter to convert, the copy starts to convert at the first word
-		// that may hold one.
-		if lowerMask(w0) != 0 {
+		// 33 to 64 bytes: three more words from the front, and two more from the back from 49
+		// on. With a letter to convert, the copy starts to convert at the first word that may
+		// hold one.
+		if lowerBits(swar.Load8(a, 0))&swar.HighBits != 0 {
 			return unsafeconv.UnsafeString(ToUpperFrom(unsafeconv.UnsafeBytes(s), 0))
 		}
 		a = s[:4*WordLen]
-		front, back, last := lowerMask(w1)|lowerMask(swar.Load8(a, 16))|lowerMask(swar.Load8(a, 24)), lowerMask(w2), lowerMask(w3)
+		front := (lowerBits(swar.Load8(a, 8)) | lowerBits(swar.Load8(a, 16)) | lowerBits(swar.Load8(a, 24))) & swar.HighBits
+		back := lowerBits(swar.Load8(b, 0)) & swar.HighBits
+		last := lowerBits(swar.Load8(b, 8)) & swar.HighBits
 		if n > 6*WordLen {
 			b = s[n-4*WordLen:]
-			back |= lowerMask(swar.Load8(b, 0)) | lowerMask(swar.Load8(b, 8))
+			back |= (lowerBits(swar.Load8(b, 0)) | lowerBits(swar.Load8(b, 8))) & swar.HighBits
 		}
-		from := n - WordLen + swar.FirstLane(last) // the first letter itself, if it is in the last word
-		switch {
-		case front|back|last == 0:
+		if front|back|last == 0 {
 			return s
-		case front != 0:
-			from = WordLen
-		case back != 0:
+		}
+		from := WordLen
+		if front == 0 {
 			from = n - len(b)
+			if back == 0 {
+				from = n - WordLen + swar.FirstLane(last) // the first letter itself
+			}
 		}
 		return unsafeconv.UnsafeString(ToUpperFrom(unsafeconv.UnsafeBytes(s), from))
 	}
@@ -332,7 +332,7 @@ func ToUpperBytes(s []byte) []byte {
 			// 4 to 7 bytes are one word of two 4-byte windows that overlap, and are converted
 			// as that word.
 			w := uint64(load4(s, 0)) | uint64(load4(s, n-4))<<32
-			if lowerMask(w) == 0 {
+			if lowerBits(w)&swar.HighBits == 0 {
 				return s
 			}
 			w = swar.ToUpperWord(w)
@@ -365,12 +365,11 @@ func ToUpperBytes(s []byte) []byte {
 		}
 		return ToUpperFrom(src, first)
 	case n < 2*WordLen:
-		// 8 to 15 bytes are two words that overlap, and are converted as those.
-		first, last := swar.Load8(s, 0), swar.Load8(s, n-WordLen)
-		if lowerMask(first)|lowerMask(last) == 0 {
+		// 8 to 15 bytes are two words that overlap, read again to be converted.
+		if (lowerBits(swar.Load8(s, 0))|lowerBits(swar.Load8(s, n-WordLen)))&swar.HighBits == 0 {
 			return s
 		}
-		first, last = swar.ToUpperWord(first), swar.ToUpperWord(last)
+		first, last := swar.ToUpperWord(swar.Load8(s, 0)), swar.ToUpperWord(swar.Load8(s, n-WordLen))
 		dst := make([]byte, n)
 		binary.LittleEndian.PutUint64(dst, first)
 		binary.LittleEndian.PutUint64(dst[n-WordLen:], last)
@@ -380,50 +379,63 @@ func ToUpperBytes(s []byte) []byte {
 		// letter to convert, and then the others in one branch, the last ones overlapping the
 		// first.
 		a, b := s[:2*WordLen], s[n-2*WordLen:]
-		w0, w1, w2, w3 := swar.Load8(a, 0), swar.Load8(a, 8), swar.Load8(b, 0), swar.Load8(b, 8)
 		if n <= 4*WordLen {
-			// 16 to 32 bytes are these four words, and are converted as those.
-			if lowerMask(w0) == 0 && lowerMask(w1)|lowerMask(w2)|lowerMask(w3) == 0 {
+			// 16 to 32 bytes are four words, read again to be converted.
+			if lowerBits(swar.Load8(a, 0))&swar.HighBits == 0 && (lowerBits(swar.Load8(a, 8))|lowerBits(swar.Load8(b, 0))|lowerBits(swar.Load8(b, 8)))&swar.HighBits == 0 {
 				return s
 			}
-			w0, w1, w2, w3 = swar.ToUpperWord(w0), swar.ToUpperWord(w1), swar.ToUpperWord(w2), swar.ToUpperWord(w3)
 			dst := make([]byte, n)
-			binary.LittleEndian.PutUint64(dst, w0)
-			binary.LittleEndian.PutUint64(dst[WordLen:], w1)
-			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], w2)
-			binary.LittleEndian.PutUint64(dst[n-WordLen:], w3)
+			binary.LittleEndian.PutUint64(dst, swar.ToUpperWord(swar.Load8(a, 0)))
+			binary.LittleEndian.PutUint64(dst[WordLen:], swar.ToUpperWord(swar.Load8(a, 8)))
+			binary.LittleEndian.PutUint64(dst[n-2*WordLen:], swar.ToUpperWord(swar.Load8(b, 0)))
+			binary.LittleEndian.PutUint64(dst[n-WordLen:], swar.ToUpperWord(swar.Load8(b, 8)))
 			return dst
 		}
-		// 33 to 64 bytes: two or four more words from the front, and two more from the back
-		// from 49 on. With a letter to convert, the copy starts to convert at the first word
-		// that may hold one.
-		if lowerMask(w0) != 0 {
+		// 33 to 64 bytes: three more words from the front, and two more from the back from 49
+		// on. With a letter to convert, the copy starts to convert at the first word that may
+		// hold one.
+		if lowerBits(swar.Load8(a, 0))&swar.HighBits != 0 {
 			return ToUpperFrom(s, 0)
 		}
 		a = s[:4*WordLen]
-		front, back, last := lowerMask(w1)|lowerMask(swar.Load8(a, 16))|lowerMask(swar.Load8(a, 24)), lowerMask(w2), lowerMask(w3)
+		front := (lowerBits(swar.Load8(a, 8)) | lowerBits(swar.Load8(a, 16)) | lowerBits(swar.Load8(a, 24))) & swar.HighBits
+		back := lowerBits(swar.Load8(b, 0)) & swar.HighBits
+		last := lowerBits(swar.Load8(b, 8)) & swar.HighBits
 		if n > 6*WordLen {
 			b = s[n-4*WordLen:]
-			back |= lowerMask(swar.Load8(b, 0)) | lowerMask(swar.Load8(b, 8))
+			back |= (lowerBits(swar.Load8(b, 0)) | lowerBits(swar.Load8(b, 8))) & swar.HighBits
 		}
-		from := n - WordLen + swar.FirstLane(last) // the first letter itself, if it is in the last word
-		switch {
-		case front|back|last == 0:
+		if front|back|last == 0 {
 			return s
-		case front != 0:
-			from = WordLen
-		case back != 0:
+		}
+		from := WordLen
+		if front == 0 {
 			from = n - len(b)
+			if back == 0 {
+				from = n - WordLen + swar.FirstLane(last) // the first letter itself
+			}
 		}
 		return ToUpperFrom(s, from)
 	}
 }
 
-// upperMask flags the lanes of w that hold an ASCII upper-case letter.
-func upperMask(w uint64) uint64 { return swar.MatchRangeMask(w, 'A', 'Z') }
+// upperBits has the high bit of each lane of w set that holds an ASCII upper-case letter, and
+// leaves the other bits of the lanes as they come out: its callers mask the result with
+// swar.HighBits, once for all the words that they test together. It is swar.MatchRangeMask
+// written out for 'A' to 'Z'. A helper that only passes its argument on to another inlined
+// call leaves a one-byte no-op where it was called, as the mark of the inner call, and so does
+// a line in a converter that is a call of a helper and nothing else: every line above that
+// calls one tests, combines or masks its result on that same line.
+func upperBits(w uint64) uint64 {
+	b := w & swar.LowSeven
+	return (b + (0x80-'A')*swar.Ones) &^ (b + (0x80-'Z'-1)*swar.Ones) &^ w
+}
 
-// lowerMask flags the lanes of w that hold an ASCII lower-case letter.
-func lowerMask(w uint64) uint64 { return swar.MatchRangeMask(w, 'a', 'z') }
+// lowerBits is upperBits for an ASCII lower-case letter.
+func lowerBits(w uint64) uint64 {
+	b := w & swar.LowSeven
+	return (b + (0x80-'a')*swar.Ones) &^ (b + (0x80-'z'-1)*swar.Ones) &^ w
+}
 
 // load4 assembles s[i:i+4] little-endian; the caller guarantees i+4 <= len(s).
 func load4[S ~string | ~[]byte](s S, i int) uint32 {
