@@ -46,8 +46,7 @@ func IsIPv6(s string) bool {
 		// Four digits cannot exceed 0xFFFF, so no value check is needed.
 		ci := 0
 		for ; ci < len(s); ci++ {
-			c := s[ci]
-			if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			if unhexTable[s[ci]] == 0xFF { // one lookup, where three range tests told a hex digit
 				break
 			}
 			if ci == hexFieldMaxLen {
