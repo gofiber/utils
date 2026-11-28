@@ -234,7 +234,7 @@ fast:
 		}
 		if left := k - read; left >= 3 {
 			// The last word overlaps digits already read: '0's take their lanes.
-			seen := uint64(1)<<(8*(8-left)) - 1
+			seen := uint64(1)<<(8*uint(8-left)) - 1 // unsigned: no test for a negative shift
 			w = swar.Load8(s, k-8)&^seen | digitZeros&seen
 			if !isEightDigits(w) {
 				break
