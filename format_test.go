@@ -146,6 +146,7 @@ func Benchmark_FormatUint(b *testing.B) {
 		value uint64
 	}{
 		{"small", 42},
+		{"hundreds", 404},
 		{"medium", 123456789},
 		{"large", math.MaxUint64},
 	}
@@ -173,6 +174,7 @@ func Benchmark_FormatInt(b *testing.B) {
 	}{
 		{"small_pos", 42},
 		{"small_neg", -42},
+		{"hundreds_pos", 404},
 		{"medium_pos", 123456789},
 		{"medium_neg", -123456789},
 		{"large_pos", math.MaxInt64},
@@ -322,6 +324,8 @@ func Benchmark_AppendInt(b *testing.B) {
 	}{
 		{"small_neg", -42},
 		{"medium_neg", -123456789},
+		{"status", 200},
+		{"port", 8080},
 	}
 	dst := make([]byte, 0, 32)
 
@@ -339,6 +343,34 @@ func Benchmark_AppendInt(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Test_Format_SmallAllocatesNothing is not parallel: AllocsPerRun needs nothing else allocating.
+// Up to 999, and down to -99, a decimal string is a piece of a table.
+func Test_Format_SmallAllocatesNothing(t *testing.T) {
+	var sink string
+	for _, n := range []int64{0, 7, 10, 99, 100, 200, 404, 999, -1, -99} {
+		want := strconv.FormatInt(n, 10)
+		boxed := any(int(n)) // ahead of the measurement: boxing an int of 256 or more allocates
+		forms := map[string]func() string{
+			"FormatInt":   func() string { return FormatInt(n) },
+			"FormatInt32": func() string { return FormatInt32(int32(n)) },
+			"FormatInt16": func() string { return FormatInt16(int16(n)) },
+			"ToString":    func() string { return ToString(boxed) },
+		}
+		if n >= 0 {
+			forms["FormatUint"] = func() string { return FormatUint(uint64(n)) }
+			forms["FormatUint32"] = func() string { return FormatUint32(uint32(n)) }
+			forms["FormatUint16"] = func() string { return FormatUint16(uint16(n)) }
+		}
+		for name, form := range forms {
+			require.InDelta(t, 0, testing.AllocsPerRun(20, func() { sink = form() }), 0, "%s(%d)", name, n)
+			require.Equal(t, want, sink, "%s(%d)", name, n)
+		}
+	}
+	// One more digit, or a sign before three, is a string of its own.
+	require.InDelta(t, 1, testing.AllocsPerRun(20, func() { sink = FormatInt(1000) }), 0)
+	require.InDelta(t, 1, testing.AllocsPerRun(20, func() { sink = FormatInt(-100) }), 0)
 }
 
 func Test_UintDigits_IntDigits(t *testing.T) {

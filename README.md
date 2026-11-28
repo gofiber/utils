@@ -735,7 +735,13 @@ step in `ParseInt`), so a 64-bit value costs at most three such
 conversions and two divisions, all independent of each other, instead of
 one dependent divide-and-store per digit; the first significant digit is
 found with a trailing-zero count. Values below 100 come from a
-precomputed table, and the output is pinned to `strconv` by a dense sweep
+precomputed table, and a value below 1000 is three bytes of one constant
+string, so `FormatUint`, `FormatInt` and their narrower forms allocate
+nothing for it: a status code, a page number or a rate-limit count costs
+a table offset where `strconv` allocates from 100 on. `AppendUint` and
+`AppendInt` write three- and four-digit values, as a status code or a
+port is, from the same tables, without the word of digits and the copy
+out of it. The output is pinned to `strconv` by a dense sweep
 plus every decimal and lane-group boundary. `GetMIME` in the same spirit
 looks up extensions through a hash table keyed by the extension packed
 into one lower-cased word with its length in the top lane, so a hit is a
