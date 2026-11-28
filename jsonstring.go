@@ -69,8 +69,7 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 			return appendJSONShort(dst, bs)
 		case n < 8:
 			// The upper lanes are the last four bytes.
-			lo, hi := load4(bs, 0), load4(bs, n-4)
-			w := uint64(lo) | uint64(hi)<<32
+			w := uint64(load4(bs, 0)) | uint64(load4(bs, n-4))<<32
 			if m := jsonUnsafeMask(w); m != 0 {
 				if w&swar.HighBits == 0 {
 					return appendJSONShort(dst, bs)
@@ -83,8 +82,8 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 			}
 			if i = n; cap(dst)-l > n {
 				d := dst[l : l+n+1]
-				binary.LittleEndian.PutUint32(d, lo)
-				binary.LittleEndian.PutUint32(d[n-4:], hi)
+				binary.LittleEndian.PutUint32(d, uint32(w))
+				binary.LittleEndian.PutUint32(d[n-4:], uint32(w>>32))
 				d[n] = '"'
 				return dst[:l+n+1]
 			}
@@ -195,14 +194,6 @@ escape:
 					if start == i {
 						return append(dst, '"') // an escape ends the input: nothing is left to copy
 					}
-					if l := len(dst); start == 0 && uint(n-4) < 4 && cap(dst)-l > n {
-						// 4 to 7 bytes of text with nothing to escape, stored as they are above.
-						d := dst[l : l+n+1]
-						binary.LittleEndian.PutUint32(d, load4(bs, 0))
-						binary.LittleEndian.PutUint32(d[n-4:], load4(bs, n-4))
-						d[n] = '"'
-						return dst[:l+n+1]
-					}
 					break escape
 				}
 				if c = bs[i]; c < utf8.RuneSelf {
@@ -229,6 +220,15 @@ escape:
 		for i < n && jsonSafeTable[bs[i]] {
 			i++
 		}
+	}
+	if l := len(dst); start == 0 && uint(n-4) < 4 && cap(dst)-l > n {
+		// 4 to 7 bytes of text with a rune in them and nothing to escape, stored as two windows
+		// as they are above, whether the rune stands at the end or not.
+		d := dst[l : l+n+1]
+		binary.LittleEndian.PutUint32(d, load4(bs, 0))
+		binary.LittleEndian.PutUint32(d[n-4:], load4(bs, n-4))
+		d[n] = '"'
+		return dst[:l+n+1]
 	}
 	dst = append(dst, bs[start:]...)
 	return append(dst, '"')
