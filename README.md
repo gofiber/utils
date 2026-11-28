@@ -499,6 +499,19 @@ overlapping 4-byte windows in one word for `EqualFold`, `HasPrefixFold`
 and `HasSuffixFold` alike, and `EqualFold` packs one of 1 to 3 bytes
 from its first, middle and last byte.
 
+Measuring `EqualFold` takes more than one build. From 17 bytes on, its
+code for strings runs at one of two speeds on an Intel Xeon @ 2.30GHz, by
+whether the linker has put the function at 0 or at 32 modulo 64: two equal
+strings of 17 bytes take 3.2 ns or 4.9 ns and two of 64 bytes 8.9 ns or
+10.9 ns, with the same instructions. An edit anywhere in the package can
+move it, so a comparison of one build with another reads up to 50% either
+way for nothing. Of 30 builds each with shuffled function layouts
+(`-ldflags=-randlayout=N`), the fastest before and the fastest after the
+rework of the XOR test above are within 3% of each other at every length,
+but for equal inputs of one to three bytes, which take 5% to 7% less, a
+mismatch in four to seven bytes, 6% to 8% less, and a mismatch in the
+last of 17 bytes, 4.5% more.
+
 `IndexFold` stays linear when the haystack is built against the needle:
 for a needle of nine bytes or more, once the candidates that fail their
 verification have cost more than a fixed share of the bytes scanned, a
