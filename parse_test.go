@@ -1014,8 +1014,9 @@ func Test_ParseInt_SWARPaths(t *testing.T) {
 		require.Equal(t, want, int64(0), s) // strconv returns 0 on syntax errors too
 	}
 
-	// Signed inputs: the digits after the sign go through parseInteger once more, and those it
-	// leaves (20 digits and more, errors) through parseSigned's word path.
+	// Signed inputs: up to 8 digits after the sign are read in place, more of them go through
+	// parseInteger once more, and what that leaves (over 20 digits, errors) is
+	// parseIntegerRest's.
 	for _, s := range []string{
 		"-123456789", "+123456789012", "-9223372036854775808", "+9223372036854775807",
 		"-9223372036854775809", "-99999999999999999999", "-12345678a", "-000000001",
@@ -1069,7 +1070,8 @@ func Benchmark_ParseUint_DigitRuns(b *testing.B) {
 	}
 }
 
-// Benchmark_ParseInt_Signed times inputs with a sign, whose digits take a second call.
+// Benchmark_ParseInt_Signed times inputs with a sign: up to 8 digits after it are read in place,
+// more of them by a second call.
 func Benchmark_ParseInt_Signed(b *testing.B) {
 	for _, tc := range []struct{ name, in string }{
 		{"1digit", "-5"},
@@ -1090,6 +1092,36 @@ func Benchmark_ParseInt_Signed(b *testing.B) {
 			for b.Loop() {
 				if _, err := strconv.ParseInt(tc.in, 10, 64); err != nil {
 					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// Benchmark_ParseInt_Rejected times what is not a number, or not one of the type: the error is
+// allocated, and takes the time.
+func Benchmark_ParseInt_Rejected(b *testing.B) {
+	for _, tc := range []struct{ name, in string }{
+		{"empty", ""},
+		{"letters", "abc"},
+		{"digit-letter", "12a4"},
+		{"decimal", "1.5"},
+		{"sign-letters", "-abc"},
+		{"range", "9223372036854775808"},
+	} {
+		b.Run(tc.name+"/fiber", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := ParseInt(tc.in); err == nil {
+					b.Fatal("parsed what is not an int64")
+				}
+			}
+		})
+		b.Run(tc.name+"/default", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := strconv.ParseInt(tc.in, 10, 64); err == nil {
+					b.Fatal("parsed what is not an int64")
 				}
 			}
 		})
@@ -1195,6 +1227,34 @@ func assertAllIntParity(tb testing.TB, in string) {
 	tb.Helper()
 	for _, p := range intParsers {
 		assertIntParity(tb, p, in)
+	}
+}
+
+// Twenty digits are the one length at which digits alone can leave a uint64: every value within
+// a few of 2^64 and of 10^19, the ones whose first 16 or last 4 digits are just above or below
+// those of 2^64, with either sign and with zeros in front.
+func Test_ParseInts_StrconvParity_TwentyDigits(t *testing.T) {
+	t.Parallel()
+	values := []string{
+		"18446744073709550000", "18446744073709551599", "18446744073709551699", "18446744073709559999",
+		"18446744073709560000", "18446744073709540000", "18446744073709549999", "18446744073709561615",
+		"18446744073709541616", "19999999999999999999", "20000000000000000000", "99999999999999999999",
+		"09223372036854775807", "09223372036854775808", "00000000000000000000", "00000000004294967296",
+	}
+	for _, exp := range []uint{63, 64} {
+		for d := int64(-4); d <= 4; d++ {
+			v := new(big.Int).Lsh(big.NewInt(1), exp)
+			values = append(values, v.Add(v, big.NewInt(d)).String())
+		}
+	}
+	for d := int64(-4); d <= 4; d++ {
+		v := new(big.Int).Exp(big.NewInt(10), big.NewInt(19), nil)
+		values = append(values, v.Add(v, big.NewInt(d)).String())
+	}
+	for _, v := range values {
+		for _, in := range []string{v, "-" + v, "+" + v, "0" + v, "-0" + v, v + "0", v[1:]} {
+			assertAllIntParity(t, in)
+		}
 	}
 }
 
