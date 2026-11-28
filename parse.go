@@ -172,6 +172,37 @@ func parse8Digits(w uint64) uint64 {
 	return ((w&pairMask)*mul1 + (w>>16&pairMask)*mul2) >> 32
 }
 
+// parse8Lanes is parse8Digits for lanes that hold the values of the digits and not their bytes.
+func parse8Lanes(w uint64) uint64 {
+	const (
+		pairMask = 0x000000FF000000FF
+		mul1     = 100 + (1000000 << 32)
+		mul2     = 1 + (10000 << 32)
+	)
+	w = w*10 + w>>8
+	return ((w&pairMask)*mul1 + (w>>16&pairMask)*mul2) >> 32
+}
+
+// fourZeros is '0' in each lane of a 4-byte window.
+const fourZeros = 0x30303030
+
+// tailLanes[n] keeps the last n lanes of a word, which are its n last digits, and clears the
+// ones before them: a word that ends an input starts with digits that the word before it had.
+var tailLanes = [16]uint64{
+	1: 0xFF << 56, 2: 0xFFFF << 48, 3: 0xFFFFFF << 40, 4: 0xFFFFFFFF << 32,
+	5: 0xFFFFFFFFFF << 24, 6: 0xFFFFFFFFFFFF << 16, 7: 0xFFFFFFFFFFFFFF << 8, 8: 0xFFFFFFFFFFFFFFFF,
+}
+
+// lanes4to7 has the values of k digits, 4 to 7 of them, in the top k lanes of a word, behind
+// zeros: lo is the window of their first four and hi that of their last four, which hold the
+// same digits where they overlap. hi takes the top four lanes, and lo is shifted to end where
+// hi does, so that the lanes they share get the same value twice. This is one shift by a count
+// that depends on k, where putting the windows side by side first and '0's below them took
+// three.
+func lanes4to7(lo, hi uint32, k int) uint64 {
+	return uint64(lo-fourZeros)<<(8*uint(8-k)) | uint64(hi-fourZeros)<<32
+}
+
 // intKind is the parser that parseInteger reads for. Its lowest bit is set for a signed one.
 type intKind uint8
 
@@ -220,14 +251,14 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 			case k < 4:
 				n, ok = addDigits(t, 0, 0)
 			case k < 8:
-				w := (uint64(load4(t, 0))|uint64(load4(t, k-4))<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k)
-				n, ok = parse8Digits(w), isEightDigits(w)
+				lo, hi := load4(t, 0), load4(t, k-4)
+				n, ok = parse8Lanes(lanes4to7(lo, hi, k)), isEightDigits(uint64(lo)|uint64(hi)<<32)
 			case k == 8:
 				w := swar.Load8(t, 0)
 				n, ok = parse8Digits(w), isEightDigits(w)
 			default:
-				// 9 to 19 digits: one or two words, and a last one that has the digits before it
-				// again, as '0's.
+				// 9 to 19 digits: one or two words, and a last one that starts with digits that
+				// were read before it.
 				w := swar.Load8(t, 0)
 				n, ok = parse8Digits(w), isEightDigits(w)
 				left := k - 8
@@ -236,9 +267,8 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 					n, ok = n*100000000+parse8Digits(w), ok && isEightDigits(w)
 					left -= 8
 				}
-				seen := uint64(1)<<(8*uint(8-left)) - 1
-				w = swar.Load8(t, k-8)&^seen | digitZeros&seen
-				n, ok = n*pow10[left&15]+parse8Digits(w), ok && isEightDigits(w)
+				w = swar.Load8(t, k-8)
+				n, ok = n*pow10[left&15]+parse8Lanes((w-digitZeros)&tailLanes[left&15]), ok && isEightDigits(w)
 			}
 			if !ok {
 				// A byte that is no digit, behind too few digits to be out of range first: see below.
@@ -262,14 +292,34 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 
 	// A uint64 holds 19 digits and the 20 of its largest values, so the range is checked once,
 	// at the end.
+	//
+	// The helpers below are called in the condition of an if or inside an expression: a line
+	// that is a call of an inlined helper and nothing else leaves a one-byte no-op behind, the
+	// mark of where the call was.
 	switch k := len(s); {
 	case k < 4:
-		n, ok := addDigits(s, 0, 0)
-		if !ok {
-			goto syntax // at most two digits stand before the byte, which are in range of every type
-		}
+		// One to three digits in a straight line. A byte loop for them ends on a branch that
+		// depends on their number, which a caller with inputs of mixed lengths has mispredicted
+		// for it; here one and more than one are told apart, and the third digit is added
+		// without a branch.
 		if k == 0 {
 			goto empty
+		}
+		d := uint64(s[0] - '0')
+		if d > 9 {
+			goto syntax
+		}
+		if k == 1 {
+			return d, nil // 0 to 9 are in range of every type
+		}
+		// The last digit is s[k-1] for two and for three: of two it is the second one again.
+		second, last := uint64(s[1]-'0'), uint64(s[k-1]-'0')
+		if second > 9 || last > 9 {
+			goto syntax // at most two digits stand before the byte, which are in range of every type
+		}
+		n := d*10 + second
+		if k == 3 {
+			n = n*10 + last
 		}
 		if n > maxRange {
 			goto tooBig
@@ -277,60 +327,99 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		return n, nil
 	case k < 8:
 		// 4 to 7 digits: two 4-byte windows that overlap, tested one after the other, as a byte
-		// that is no digit mostly stands at the front, and then moved to the top lanes of one
-		// word, behind '0's.
-		lo := load4(s, 0)
-		if !isFourDigits(lo) {
+		// that is no digit mostly stands at the front, and then put into the top lanes of one
+		// word.
+		var lo, hi uint32
+		var n uint64
+		if lo = load4(s, 0); !isFourDigits(lo) {
 			goto strayIn7
 		}
-		hi := load4(s, k-4)
-		if !isFourDigits(hi) {
+		if hi = load4(s, k-4); !isFourDigits(hi) {
 			goto strayIn7
 		}
-		n := parse8Digits((uint64(lo)|uint64(hi)<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k))
+		if n = parse8Lanes(lanes4to7(lo, hi, k)); n > maxRange {
+			goto tooBig
+		}
+		return n, nil
+	case k == 8:
+		// One word and nothing behind it, as a date without separators is.
+		var w, n uint64
+		if w = swar.Load8(s, 0); !isEightDigits(w) {
+			goto stray
+		}
+		if n = parse8Digits(w); n > maxRange {
+			goto tooBig
+		}
+		return n, nil
+	case k < 16:
+		// 9 to 15 digits: a word, and what stands behind it.
+		var w, n uint64
+		if w = swar.Load8(s, 0); !isEightDigits(w) {
+			goto stray
+		}
+		if n = parse8Digits(w); k < 11 {
+			// One or two more digits, as a time in seconds has, cost less a byte at a time.
+			d := uint64(s[k-1] - '0')
+			if d > 9 {
+				goto stray
+			}
+			if k == 10 {
+				c := uint64(s[8] - '0')
+				if c > 9 {
+					goto stray
+				}
+				n = n*10 + c
+			}
+			n = n*10 + d
+		} else {
+			// Three to seven are the last word, which starts with digits already read.
+			if w = swar.Load8(s, k-8); !isEightDigits(w) {
+				goto stray
+			}
+			n = n*pow10[(k-8)&7] + parse8Lanes((w-digitZeros)&tailLanes[(k-8)&7])
+		}
 		if n > maxRange {
 			goto tooBig
 		}
 		return n, nil
 	case k <= 20:
-		w := swar.Load8(s, 0)
-		if !isEightDigits(w) {
+		// 16 to 20 digits: two words, and up to four digits behind them.
+		var w, n uint64
+		if w = swar.Load8(s, 0); !isEightDigits(w) {
 			goto stray
 		}
-		n := parse8Digits(w)
-		read := 8
-		if k >= 16 {
-			w = swar.Load8(s, 8)
-			if !isEightDigits(w) {
-				goto stray
-			}
-			n = n*100000000 + parse8Digits(w)
-			read = 16
+		if n, w = parse8Digits(w), swar.Load8(s, 8); !isEightDigits(w) {
+			goto stray
 		}
-		if left := k - read; left >= 3 {
-			// The last word overlaps digits already read: '0's take their lanes.
-			seen := uint64(1)<<(8*uint(8-left)) - 1 // unsigned: no test for a negative shift
-			w = swar.Load8(s, k-8)&^seen | digitZeros&seen
-			if !isEightDigits(w) {
+		n = n*100000000 + parse8Digits(w)
+		if k >= 19 {
+			if w = swar.Load8(s, k-8); !isEightDigits(w) {
 				goto stray
 			}
-			if k == 20 {
+			if w = parse8Lanes((w - digitZeros) & tailLanes[(k-16)&7]); k == 20 {
 				// The one length at which digits can leave a uint64.
 				hi, lo := bits.Mul64(n, pow10[4])
-				sum, carry := bits.Add64(lo, parse8Digits(w), 0)
+				sum, carry := bits.Add64(lo, w, 0)
 				if hi|carry != 0 {
 					goto tooBig
 				}
 				n = sum
 			} else {
-				n = n*pow10[left&7] + parse8Digits(w)
+				n = n*pow10[3] + w
 			}
-		} else {
-			// One or two digits cost less a byte at a time.
-			var ok bool
-			if n, ok = addDigits(s, read, n); !ok {
+		} else if k > 16 {
+			d := uint64(s[k-1] - '0')
+			if d > 9 {
 				goto stray
 			}
+			if k == 18 {
+				c := uint64(s[16] - '0')
+				if c > 9 {
+					goto stray
+				}
+				n = n*10 + c
+			}
+			n = n*10 + d
 		}
 		if n > maxRange {
 			goto tooBig
