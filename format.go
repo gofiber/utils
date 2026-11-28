@@ -166,7 +166,7 @@ func FormatInt(n int64) string {
 		if n < 1000 {
 			return digits3[3*n : 3*n+3]
 		}
-		return FormatUint(uint64(n))
+		return formatUintLong(uint64(n))
 	}
 	if n > -100 {
 		return smallNegInts[-n]
@@ -174,6 +174,18 @@ func FormatInt(n int64) string {
 	var buf digitsBuf
 	i := uintToBuf(&buf.b, uint64(-n)) - 1 // uint64(-n) is the magnitude, math.MinInt64 included
 	buf.b[i] = '-'
+	return string(buf.b[i:])
+}
+
+// formatUintLong is FormatUint for a value that its caller has found to be 1000 or more:
+// FormatInt calls it where a call of FormatUint would test for the smaller values once more. It
+// stays a call, as FormatUint was: with its buffer in FormatInt's own frame, the values below 100
+// measured slower.
+//
+//go:noinline
+func formatUintLong(n uint64) string {
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, n)
 	return string(buf.b[i:])
 }
 
@@ -199,7 +211,7 @@ func FormatInt32(n int32) string {
 		if n < 1000 {
 			return digits3[3*n : 3*n+3]
 		}
-		return FormatUint32(uint32(n))
+		return formatUint32Long(uint32(n))
 	}
 	if n > -100 {
 		return smallNegInts[-n]
@@ -207,6 +219,15 @@ func FormatInt32(n int32) string {
 	var buf digitsBuf32
 	i := uint32ToBuf(&buf.b, uint32(-n)) - 1
 	buf.b[i] = '-'
+	return string(buf.b[i:])
+}
+
+// formatUint32Long is formatUintLong for FormatInt32.
+//
+//go:noinline
+func formatUint32Long(n uint32) string {
+	var buf digitsBuf32
+	i := uint32ToBuf(&buf.b, n)
 	return string(buf.b[i:])
 }
 
@@ -288,11 +309,18 @@ func AppendInt(dst []byte, n int64) []byte {
 		if n < 100 {
 			return append(dst, smallInts[n]...)
 		}
-		if n < 1000 {
-			d := digits3[3*n : 3*n+3] // here as in AppendUint: a status code is not worth the call
-			return append(dst, d[0], d[1], d[2])
+		if n < 10000 {
+			// Three or four digits here as in AppendUint: a status code or a port is not worth
+			// the call.
+			if n < 1000 {
+				d := digits3[3*n : 3*n+3]
+				return append(dst, d[0], d[1], d[2])
+			}
+			hi := uint64(n) / 100
+			lo := uint64(n) - hi*100
+			return append(dst, decimalPairs[2*hi], decimalPairs[2*hi+1], decimalPairs[2*lo], decimalPairs[2*lo+1])
 		}
-		return AppendUint(dst, uint64(n))
+		return appendUintLong(dst, uint64(n))
 	}
 	if n > -100 {
 		return append(dst, smallNegInts[-n]...)
@@ -300,5 +328,15 @@ func AppendInt(dst []byte, n int64) []byte {
 	var buf digitsBuf
 	i := uintToBuf(&buf.b, uint64(-n)) - 1
 	buf.b[i] = '-'
+	return append(dst, buf.b[i:]...)
+}
+
+// appendUintLong is AppendUint for a value that its caller has found to be 10000 or more, as
+// formatUintLong is FormatUint's: AppendInt calls it without a second round of AppendUint's tests.
+//
+//go:noinline
+func appendUintLong(dst []byte, n uint64) []byte {
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, n)
 	return append(dst, buf.b[i:]...)
 }
