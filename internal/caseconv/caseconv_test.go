@@ -70,6 +70,19 @@ func assertCaseParity(t *testing.T, src []byte) {
 		}
 	}
 
+	// The converters proper, for both kinds of input: the copy when a letter changes, and the
+	// input itself when none does.
+	gotLower, gotUpper := ToLower(src), ToUpper(src)
+	require.Equal(t, string(wantLower), string(gotLower), "ToLower(%q)", untouched)
+	require.Equal(t, string(wantUpper), string(gotUpper), "ToUpper(%q)", untouched)
+	require.Equal(t, string(wantLower), ToLower(string(src)), "ToLower(string %q)", untouched)
+	require.Equal(t, string(wantUpper), ToUpper(string(src)), "ToUpper(string %q)", untouched)
+	require.Equal(t, string(untouched), string(src), "ToLower or ToUpper wrote through src")
+	if len(src) > 0 {
+		require.Equal(t, iUp < 0, &gotLower[0] == &src[0], "ToLower(%q) returns its input only if nothing changes", untouched)
+		require.Equal(t, iLow < 0, &gotUpper[0] == &src[0], "ToUpper(%q) returns its input only if nothing changes", untouched)
+	}
+
 	lowered := append([]byte(nil), src...)
 	ToLowerInPlace(lowered)
 	require.Equal(t, string(wantLower), string(lowered), "ToLowerInPlace(%q)", untouched)

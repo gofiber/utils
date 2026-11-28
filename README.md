@@ -1256,6 +1256,23 @@ the scan-only path that finds nothing to convert, and -5% to -17% for the
 allocating conversions, where the allocation dominates. The arm64 catalog
 rows above were not regenerated for that change.
 
+`ToLower` and `ToUpper` of both packages are now one generic body in
+`internal/caseconv`, which they forward to, so that the call is to that
+body itself. What most calls get is an input with nothing to convert:
+Fiber lower-cases the path of every request for its case-insensitive
+routes, and the path is in lower case already. Up to 64 bytes, such an
+input is settled without the scan that looks for the first letter to
+convert: its words, the last ones overlapping the first, are tested
+together, behind a branch for the first word from 16 bytes on, as an
+input in mixed case mostly starts with a letter to convert; shorter than
+a word, it is one word of two overlapping 4-byte windows or of its
+first, middle and last byte. benchstat over eight builds with different
+function layouts, two runs each, on an Intel Xeon @ 2.10GHz gives -61%
+at 7 bytes, -45% at 10, -28% at 17, -38% at 31, -10% at 50 and -17% at
+64, with the conversions and the empty input level and 68 bytes, past
+the limit, 4% slower for the comparisons ahead of the scan;
+`Benchmark_ToLower_Unchanged` in the `strings` package reproduces it.
+
 Comparing the base and head test binaries also showed the untouched
 `MemchrPair` kernel ~10% slower at 4KiB, purely because the linker had
 moved its entry by 32 bytes: on Skylake-derived cores the JCC erratum
