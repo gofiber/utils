@@ -2,6 +2,7 @@ package utils
 
 import (
 	"bytes"
+	"encoding/binary"
 	"net/netip"
 
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
@@ -75,11 +76,9 @@ func ParseIPv4[S byteSeq](s S) (netip.Addr, bool) {
 // ParseIPv6 when a zone is acceptable, IsIPv6 when it is not.
 func ParseIPv6[S byteSeq](s S) (netip.Addr, bool) {
 	n := len(s)
+	zone := bytes.IndexByte(unsafeconv.Bytes(s), '%')
 	end := n
-	// The search is called in the condition that tests its result: on a line of their own, the
-	// two inlined calls each leave a one-byte no-op behind.
-	var zone int
-	if zone = bytes.IndexByte(unsafeconv.Bytes(s), '%'); zone >= 0 {
+	if zone >= 0 {
 		if zone == n-1 {
 			// Empty zone.
 			return netip.Addr{}, false
@@ -134,11 +133,8 @@ func ParseIPv6[S byteSeq](s S) (netip.Addr, bool) {
 			// Every colon-separated field needs at least one digit.
 			return netip.Addr{}, false
 		}
-		// off is always even and < 16 here, so the two-byte store fits. It is written as its two
-		// bytes: a call of binary.BigEndian.PutUint16 on a line of its own leaves a no-op in the
-		// loop, as above.
-		hi := ip[off : off+2 : off+2]
-		hi[0], hi[1] = byte(val>>8), byte(val)
+		// off is always even and < 16 here, so the two-byte store fits.
+		binary.BigEndian.PutUint16(ip[off:], uint16(val))
 		off += 2
 		if i == end {
 			break
