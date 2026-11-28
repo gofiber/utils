@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -41,6 +42,134 @@ func Test_AppendJSONString(t *testing.T) {
 	require.Equal(t, `{"msg":"hi \"there\""`, string(got)) //nolint:testifylint // byte-exact comparison is the contract; JSONEq would hide encoding differences
 }
 
+// jsonStringReference is AppendJSONString a rune at a time, with one \ufffd for each invalid
+// byte on every Go version: what the word scan and the shortcut for two- and three-byte runes
+// have to agree with, byte for byte.
+func jsonStringReference(s string) string {
+	out := []byte{'"'}
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			switch {
+			case c == '"' || c == '\\':
+				out = append(out, '\\', c)
+			case c == '\b':
+				out = append(out, `\b`...)
+			case c == '\f':
+				out = append(out, `\f`...)
+			case c == '\n':
+				out = append(out, `\n`...)
+			case c == '\r':
+				out = append(out, `\r`...)
+			case c == '\t':
+				out = append(out, `\t`...)
+			case c < 0x20 || c == '<' || c == '>' || c == '&':
+				out = append(out, `\u00`...)
+				out = append(out, "0123456789abcdef"[c>>4], "0123456789abcdef"[c&0x0f])
+			default:
+				out = append(out, c)
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			out = append(out, `\ufffd`...)
+		case r == '\u2028':
+			out = append(out, `\u2028`...)
+		case r == '\u2029':
+			out = append(out, `\u2029`...)
+		default:
+			out = append(out, s[i:i+size]...)
+		}
+		i += size
+	}
+	return string(append(out, '"'))
+}
+
+func assertJSONStringReference(t *testing.T, in string) {
+	t.Helper()
+	want := jsonStringReference(in)
+	if got := string(AppendJSONString(nil, in)); got != want {
+		t.Fatalf("AppendJSONString(%q) = %s, want %s", in, got, want)
+	}
+	if got := string(AppendJSONString(nil, []byte(in))); got != want {
+		t.Fatalf("AppendJSONString([]byte(%q)) = %s, want %s", in, got, want)
+	}
+}
+
+// The reference itself is json.Marshal wherever Marshal still escapes an invalid byte.
+func Test_AppendJSONString_Reference(t *testing.T) {
+	t.Parallel()
+	probe, err := json.Marshal("\xff")
+	require.NoError(t, err)
+	marshalEscapes := string(probe) == `"\ufffd"`
+	for _, in := range jsonStringInputs() {
+		assertJSONStringReference(t, in)
+		if marshalEscapes || utf8.ValidString(in) {
+			want, err := json.Marshal(in)
+			require.NoError(t, err)
+			require.Equal(t, string(want), jsonStringReference(in), "input %q", in)
+		}
+	}
+}
+
+// Every byte that is escaped, alone and before each byte that differs from it in the lowest bit
+// of a lane test (which a borrow turns into a false mark above a true one), at every position of
+// every length around the word and two-word steps.
+func Test_AppendJSONString_EveryPosition(t *testing.T) {
+	t.Parallel()
+	marks := []string{`"`, `\`, "<", ">", "&", "\n", "\t", "\x00", "\x1f", "\x7f", "\x80", "\xff", "\u00e9", "\u65e5", "\u2028", "\U0001f600"}
+	decoys := []string{"", "#", "'", "=", "?", "]", " ", "!", "~"}
+	for n := 0; n <= 34; n++ {
+		for _, fill := range []byte{'a', ' ', '#', ']'} {
+			clean := strings.Repeat(string(fill), n)
+			assertJSONStringReference(t, clean)
+			for at := 0; at <= n; at++ {
+				for _, mark := range marks {
+					for _, decoy := range decoys {
+						assertJSONStringReference(t, clean[:at]+mark+decoy+clean[at:])
+					}
+					assertJSONStringReference(t, clean[:at]+mark+mark+clean[at:])
+				}
+			}
+		}
+	}
+}
+
+// Every lead byte with every second byte and a third from the edges of each class: whole, cut
+// short, followed by ASCII or by another byte of 0x80 or more, and across a word.
+func Test_AppendJSONString_EveryRuneShape(t *testing.T) {
+	t.Parallel()
+	thirds := []byte{0x00, 'a', 0x7f, 0x80, 0xa7, 0xa8, 0xa9, 0xaa, 0xbf, 0xc0, 0xe2, 0xff}
+	for lead := 0x80; lead <= 0xff; lead++ {
+		for second := 0; second <= 0xff; second++ {
+			for _, third := range thirds {
+				seq := string([]byte{byte(lead), byte(second), third})
+				assertJSONStringReference(t, seq[:1])
+				assertJSONStringReference(t, seq[:2])
+				assertJSONStringReference(t, seq)
+				assertJSONStringReference(t, seq+"\x80")
+				assertJSONStringReference(t, "0123456"+seq+"x")
+				assertJSONStringReference(t, "0123456789abc"+seq[:2])
+			}
+		}
+	}
+	// Four-byte runes and their malformed neighbors stay with utf8.DecodeRune.
+	for _, lead := range []byte{0xf0, 0xf1, 0xf3, 0xf4, 0xf5} {
+		for _, second := range []byte{0x7f, 0x80, 0x8f, 0x90, 0xbf, 0xc0} {
+			for _, third := range []byte{0x7f, 0x80, 0xbf, 0xc0} {
+				for _, fourth := range []byte{0x7f, 0x80, 0xbf, 0xc0} {
+					seq := string([]byte{lead, second, third, fourth})
+					assertJSONStringReference(t, seq)
+					assertJSONStringReference(t, "0123"+seq+"\u00e9x")
+				}
+			}
+		}
+	}
+}
+
 func Benchmark_AppendJSONString(b *testing.B) {
 	inputs := []struct {
 		name  string
@@ -57,6 +186,13 @@ func Benchmark_AppendJSONString(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				AppendJSONString(dst, input.value)
+			}
+		})
+		// A nil dst grows: once for a value without escapes.
+		b.Run(input.name+"/fiber-grow", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				AppendJSONString(nil, input.value)
 			}
 		})
 		b.Run(input.name+"/default", func(b *testing.B) {

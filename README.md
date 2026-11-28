@@ -598,8 +598,21 @@ a raw U+FFFD for an invalid byte where `AppendJSONString` keeps the
 six-character `\ufffd` escape; both decode to the same string, and every
 other input stays byte-identical. Clean spans are located with a SWAR
 scan (the same first-match-mask technique as `IndexNonQuotable`) and
-copied wholesale. This is the building block for hand-rolled JSON hot
-paths such as access-log lines and error bodies.
+copied wholesale. A word is tested in four steps for the seven kinds of
+byte that end such a span: `"` and `&` differ in one bit, as `<` and `>`
+do, so setting that bit tests each pair at once, a backslash is the third
+test, and one subtraction marks the bytes below 0x20 beside the top bits
+the word already has for those of 0x80 and more. Up to the first such byte,
+which most values never have, the scan takes two words per branch, and the
+last, partial word is read as a word too, overlapping the one before it.
+In a run of non-ASCII bytes, a well-formed two- or three-byte rune is told
+from its bytes, without a scan or a `utf8.DecodeRune` call for each; four-byte
+runes and malformed ones still go through `DecodeRune`, and a test compares
+every lead byte with every second byte against it. A `dst` too small for the
+value and its quotes grows once, to hold them, where appending the quotes
+and the value in turn grew a `nil` one two to five times. This is the
+building block for hand-rolled JSON hot paths such as access-log lines and
+error bodies.
 
 ## IP address parsing
 
