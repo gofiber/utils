@@ -1014,7 +1014,8 @@ func Test_ParseInt_SWARPaths(t *testing.T) {
 		require.Equal(t, want, int64(0), s) // strconv returns 0 on syntax errors too
 	}
 
-	// Signed inputs with 8+ digit runs route through parseSigned's word path.
+	// Signed inputs: the digits after the sign go through parseInteger once more, and those it
+	// leaves (20 digits and more, errors) through parseSigned's word path.
 	for _, s := range []string{
 		"-123456789", "+123456789012", "-9223372036854775808", "+9223372036854775807",
 		"-9223372036854775809", "-99999999999999999999", "-12345678a", "-000000001",
@@ -1062,6 +1063,33 @@ func Benchmark_ParseUint_DigitRuns(b *testing.B) {
 			for b.Loop() {
 				if _, err := ParseUint(s); err != nil {
 					b.Fatal("failed to parse uint")
+				}
+			}
+		})
+	}
+}
+
+// Benchmark_ParseInt_Signed times inputs with a sign, whose digits take a second call.
+func Benchmark_ParseInt_Signed(b *testing.B) {
+	for _, tc := range []struct{ name, in string }{
+		{"1digit", "-5"},
+		{"4digit", "-1234"},
+		{"9digit", "-123456789"},
+		{"13digit", "-1700000000000"},
+	} {
+		b.Run(tc.name+"/fiber", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := ParseInt(tc.in); err != nil {
+					b.Fatal("failed to parse int")
+				}
+			}
+		})
+		b.Run(tc.name+"/default", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := strconv.ParseInt(tc.in, 10, 64); err != nil {
+					b.Fatal(err)
 				}
 			}
 		})
@@ -1190,6 +1218,29 @@ func Test_ParseInts_StrconvParity_EveryByte(t *testing.T) {
 			assertAllIntParity(t, c+run)
 			assertAllIntParity(t, run+c)
 			assertAllIntParity(t, "-"+run+c)
+		}
+	}
+}
+
+// Every length the fast path tells apart (up to three digits, four to seven, and eight to
+// nineteen with a tail of at most two or of three to seven) and the two past it, with every
+// byte at every position, and with zeros before a value that fits each width.
+func Test_ParseInts_StrconvParity_EveryLength(t *testing.T) {
+	t.Parallel()
+	const digits = "9081726354908172635490"
+	for n := 1; n <= len(digits); n++ {
+		run := digits[:n]
+		assertAllIntParity(t, run)
+		for b := range 256 {
+			c := string([]byte{byte(b)})
+			for at := range n {
+				assertAllIntParity(t, run[:at]+c+run[at+1:])
+			}
+		}
+		for _, value := range []string{"7", "42", "127", "128", "255", "256", "32767", "32768", "65535", "65536", "2147483647", "2147483648", "4294967295", "4294967296"} {
+			if pad := n - len(value); pad >= 0 {
+				assertAllIntParity(t, strings.Repeat("0", pad)+value)
+			}
 		}
 	}
 }

@@ -940,6 +940,29 @@ Benchmark_AppendPathUnescape/escaped-31B/fiber-4                    72507342    
 Benchmark_AppendPathUnescape/escaped-31B/default-4                  25323608    48.15  ns/op    24  B/op   1  allocs/op
 ```
 
+## Integer parsing
+
+`ParseUint`, `ParseInt` and their 8-, 16- and 32-bit and native-width
+forms return what `strconv.ParseUint` and `strconv.ParseInt` return in base
+10, for strings and byte slices, except that an error comes with a zero
+result where strconv clamps, and names the parser that failed in its
+`*strconv.NumError`. That is pinned by every short string over the bytes
+that matter, every byte at every position of a run of each length, the
+values around each width's limits, and fuzzing. All of them but the 8-bit
+pair, whose three digits are a loop of their own, forward to one body. An
+input of 1 to 19 digits and nothing else, as nearly every one is, cannot
+overflow a `uint64`, so its range is checked once, at the end: up to three
+digits are read a byte at a time, four to seven as a single word built from
+two overlapping 4-byte windows behind `0`s, and eight or more as one or two
+8-digit words (one test and three multiplications for the eight digits,
+the SWAR step) and a rest, which is a byte loop for one or two digits and a
+last, overlapping word for three to seven. The digits after a sign are read
+by a second call to the same body, as reading them in place would make
+every load of an unsigned input wait for its first byte. Longer inputs and
+every error go to the general loop, which also tells a range error from a
+syntax error where strconv does. `Benchmark_ParseUint_DigitRuns` times each
+length and `Benchmark_ParseInt_Signed` the inputs with a sign.
+
 ## Float parsing
 
 `ParseFloat64` and `ParseFloat32` return the float `strconv.ParseFloat`

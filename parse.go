@@ -24,58 +24,37 @@ type Unsigned interface {
 
 // ParseUint parses a decimal ASCII string or byte slice into a uint64, or returns 0 and an error.
 func ParseUint[S byteSeq](s S) (uint64, error) {
-	return parseUnsigned[S, uint64]("ParseUint", s, uint64(math.MaxUint64))
+	return parseInteger("ParseUint", s, unsignedInt, math.MaxUint64)
 }
 
 // ParseNativeUint is ParseUint for a uint.
 func ParseNativeUint[S byteSeq](s S) (uint, error) {
-	return parseUnsigned[S, uint]("ParseNativeUint", s, math.MaxUint)
+	n, err := parseInteger("ParseNativeUint", s, unsignedInt, math.MaxUint)
+	return uint(n), err
 }
 
 // ParseInt is ParseUint for an int64, with an optional sign.
 func ParseInt[S byteSeq](s S) (int64, error) {
-	if len(s) > 0 && s[0] != '-' && s[0] != '+' && len(s) <= 19 {
-		// At most 19 digits: two 8-digit steps plus a scalar tail cannot overflow before the range check.
-		// Duplicates parseDigitsBig on purpose: calling it costs +22% on 9 digits (benchstat
-		// -count=10, Go 1.25, Apple M2 Pro).
-		var n uint64
-		i := 0
-		for ; len(s)-i >= 8; i += 8 {
-			w := swar.Load8(s, i)
-			if !isEightDigits(w) {
-				break
-			}
-			n = n*100000000 + parse8Digits(w)
-		}
-		for ; i < len(s); i++ {
-			c := s[i] - '0'
-			if c > 9 {
-				return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrSyntax}
-			}
-			n = n*10 + uint64(c)
-		}
-		if n > uint64(math.MaxInt64) {
-			return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrRange}
-		}
-		return int64(n), nil
-	}
-
-	return parseSigned[S, int64]("ParseInt", s, math.MinInt64, math.MaxInt64)
+	n, err := parseInteger("ParseInt", s, signedInt, math.MaxInt64)
+	return int64(n), err
 }
 
 // ParseNativeInt is ParseInt for an int.
 func ParseNativeInt[S byteSeq](s S) (int, error) {
-	return parseSigned[S, int]("ParseNativeInt", s, math.MinInt, math.MaxInt)
+	n, err := parseInteger("ParseNativeInt", s, signedInt, math.MaxInt)
+	return int(n), err
 }
 
 // ParseInt32 is ParseInt for an int32.
 func ParseInt32[S byteSeq](s S) (int32, error) {
-	return parseSigned[S, int32]("ParseInt32", s, math.MinInt32, math.MaxInt32)
+	n, err := parseInteger("ParseInt32", s, signedInt, math.MaxInt32)
+	return int32(n), err
 }
 
 // ParseInt16 is ParseInt for an int16.
 func ParseInt16[S byteSeq](s S) (int16, error) {
-	return parseSigned[S, int16]("ParseInt16", s, math.MinInt16, math.MaxInt16)
+	n, err := parseInteger("ParseInt16", s, signedInt, math.MaxInt16)
+	return int16(n), err
 }
 
 // ParseInt8 is ParseInt for an int8.
@@ -121,17 +100,20 @@ func ParseInt8[S byteSeq](s S) (int8, error) {
 		return int8(n), nil
 	}
 
-	return parseSigned[S, int8]("ParseInt8", s, math.MinInt8, math.MaxInt8)
+	n, err := parseSigned("ParseInt8", s, math.MinInt8, math.MaxInt8)
+	return int8(n), err
 }
 
 // ParseUint32 is ParseUint for a uint32.
 func ParseUint32[S byteSeq](s S) (uint32, error) {
-	return parseUnsigned[S, uint32]("ParseUint32", s, uint32(math.MaxUint32))
+	n, err := parseInteger("ParseUint32", s, unsignedInt, math.MaxUint32)
+	return uint32(n), err
 }
 
 // ParseUint16 is ParseUint for a uint16.
 func ParseUint16[S byteSeq](s S) (uint16, error) {
-	return parseUnsigned[S, uint16]("ParseUint16", s, uint16(math.MaxUint16))
+	n, err := parseInteger("ParseUint16", s, unsignedInt, math.MaxUint16)
+	return uint16(n), err
 }
 
 // ParseUint8 is ParseUint for a uint8.
@@ -155,7 +137,8 @@ func ParseUint8[S byteSeq](s S) (uint8, error) {
 		return uint8(n), nil
 	}
 
-	return parseUnsigned[S, uint8]("ParseUint8", s, uint8(math.MaxUint8))
+	n, err := parseUnsigned("ParseUint8", s, math.MaxUint8)
+	return uint8(n), err
 }
 
 // isEightDigits is exact: a lane >= 0xFA can carry into its neighbor but fails its own high-nibble test.
@@ -178,6 +161,109 @@ func parse8Digits(w uint64) uint64 {
 	w -= digitZeros
 	w = w*10 + w>>8
 	return ((w&pairMask)*mul1 + (w>>16&pairMask)*mul2) >> 32
+}
+
+// intKind is what parseInteger reads.
+type intKind uint8
+
+const (
+	unsignedInt intKind = iota // digits
+	signedInt                  // digits after an optional sign
+	digitsOnly                 // digits, for parseInteger itself: its error only says no
+)
+
+// parseInteger parses s into an integer of at most maxRange and, for a signedInt, of at least
+// -maxRange-1. It returns the two's-complement bits, which each parser above converts to its own
+// type: they are plain forwarding calls to this one body.
+func parseInteger[S byteSeq](fn string, s S, kind intKind, maxRange uint64) (uint64, error) {
+	if kind == signedInt && len(s) > 1 && (s[0] == '-' || s[0] == '+') {
+		// The digits after a sign are read like any others, by a second call: only the limit and
+		// the result depend on the sign. Reading them here, from s[1:], would make every load of
+		// an unsigned input wait for s[0].
+		neg := s[0] == '-'
+		limit := maxRange
+		if neg {
+			limit++
+		}
+		if n, err := parseInteger(fn, s[1:], digitsOnly, limit); err == nil {
+			if neg {
+				n = -n
+			}
+			return n, nil
+		}
+		v, err := parseSigned(fn, s, -int64(maxRange)-1, int64(maxRange))
+		return uint64(v), err
+	}
+
+	// 1 to 19 digits and nothing else, as nearly every input is: a uint64 holds them, so the range
+	// is checked once, at the end. A longer input and every error are left to the parsers below.
+fast:
+	switch k := len(s); {
+	case k < 4:
+		var n uint64
+		for i := range k {
+			c := s[i] - '0'
+			if c > 9 {
+				break fast
+			}
+			n = n*10 + uint64(c)
+		}
+		if k > 0 && n <= maxRange {
+			return n, nil
+		}
+	case k < 8:
+		// 4 to 7 digits: two overlapping 4-byte windows, moved to the top lanes behind '0's.
+		w := (uint64(load4(s, 0))|uint64(load4(s, k-4))<<(8*(k-4)))<<(8*(8-k)) | digitZeros>>(8*k)
+		if n := parse8Digits(w); isEightDigits(w) && n <= maxRange {
+			return n, nil
+		}
+	case k <= 19:
+		w := swar.Load8(s, 0)
+		if !isEightDigits(w) {
+			break
+		}
+		n := parse8Digits(w)
+		read := 8
+		if k >= 16 {
+			w = swar.Load8(s, 8)
+			if !isEightDigits(w) {
+				break
+			}
+			n = n*100000000 + parse8Digits(w)
+			read = 16
+		}
+		if left := k - read; left >= 3 {
+			// The last word overlaps digits already read: '0's take their lanes.
+			seen := uint64(1)<<(8*(8-left)) - 1
+			w = swar.Load8(s, k-8)&^seen | digitZeros&seen
+			if !isEightDigits(w) {
+				break
+			}
+			n = n*pow10[left&7] + parse8Digits(w)
+		} else {
+			// One or two digits cost less a byte at a time.
+			for i := read; i < k; i++ {
+				c := s[i] - '0'
+				if c > 9 {
+					break fast
+				}
+				n = n*10 + uint64(c)
+			}
+		}
+		if n <= maxRange {
+			return n, nil
+		}
+	}
+
+	switch kind {
+	case signedInt:
+		v, err := parseSigned(fn, s, -int64(maxRange)-1, int64(maxRange))
+		return uint64(v), err
+	case digitsOnly:
+		return 0, strconv.ErrSyntax // any error will do: the caller, above, reads s again
+	default:
+		return parseUnsigned(fn, s, maxRange)
+	}
 }
 
 // parseDigits parses fewer than 8 digits. Callers send 8+ bytes to parseDigitsBig, ruling out
@@ -242,7 +328,9 @@ func classifyDigitsError[S byteSeq](err error, s S, i int, limit uint64) error {
 	return err
 }
 
-func parseSigned[S byteSeq, T Signed](fn string, s S, minRange, maxRange T) (T, error) {
+// parseSigned is strconv.ParseInt in base 10 for a value in minRange..maxRange, apart from the
+// zero result of an error; it takes what parseInteger's fast path leaves.
+func parseSigned[S byteSeq](fn string, s S, minRange, maxRange int64) (int64, error) {
 	if len(s) == 0 {
 		return 0, &strconv.NumError{Func: fn, Num: "", Err: strconv.ErrSyntax}
 	}
@@ -269,26 +357,27 @@ func parseSigned[S byteSeq, T Signed](fn string, s S, minRange, maxRange T) (T, 
 	}
 	if err != nil {
 		// strconv parses digits as the unsigned type of the same width.
-		err = classifyDigitsError(err, s, i, uint64(int64(maxRange))<<1|1)
+		err = classifyDigitsError(err, s, i, uint64(maxRange)<<1|1)
 		return 0, &strconv.NumError{Func: fn, Num: string(s), Err: err}
 	}
 
 	if !neg {
-		if n > uint64(int64(maxRange)) {
+		if n > uint64(maxRange) {
 			return 0, &strconv.NumError{Func: fn, Num: string(s), Err: strconv.ErrRange}
 		}
-		return T(n), nil
+		return int64(n), nil
 	}
 
-	minAbs := uint64(-int64(minRange))
+	minAbs := uint64(-minRange)
 	if n > minAbs {
 		return 0, &strconv.NumError{Func: fn, Num: string(s), Err: strconv.ErrRange}
 	}
 
-	return T(-int64(n)), nil
+	return -int64(n), nil
 }
 
-func parseUnsigned[S byteSeq, T Unsigned](fn string, s S, maxRange T) (T, error) {
+// parseUnsigned is parseSigned for strconv.ParseUint and a value of at most maxRange.
+func parseUnsigned[S byteSeq](fn string, s S, maxRange uint64) (uint64, error) {
 	if len(s) == 0 {
 		return 0, &strconv.NumError{Func: fn, Num: "", Err: strconv.ErrSyntax}
 	}
@@ -301,13 +390,13 @@ func parseUnsigned[S byteSeq, T Unsigned](fn string, s S, maxRange T) (T, error)
 		n, err = parseDigits(s, 0)
 	}
 	if err != nil {
-		err = classifyDigitsError(err, s, 0, uint64(maxRange))
+		err = classifyDigitsError(err, s, 0, maxRange)
 		return 0, &strconv.NumError{Func: fn, Num: string(s), Err: err}
 	}
-	if n > uint64(maxRange) {
+	if n > maxRange {
 		return 0, &strconv.NumError{Func: fn, Num: string(s), Err: strconv.ErrRange}
 	}
-	return T(n), nil
+	return n, nil
 }
 
 // Exact powers of ten per type (5^22 < 2^53, 5^10 < 2^24), for Clinger's fast path.
