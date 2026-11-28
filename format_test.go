@@ -473,6 +473,75 @@ func Test_Format_Sweep(t *testing.T) {
 	}
 }
 
+// AppendUint and AppendInt store five digits and more into dst as words where it has room for
+// them. With more room than the result takes, with exactly that and with one byte less, behind
+// a prefix: the prefix stays, the result is strconv's, it stays in the array that it fits in,
+// and no byte behind it is written, in capacity that may hold bytes of the caller's.
+func Test_Append_Capacity(t *testing.T) {
+	t.Parallel()
+	const (
+		prefix = "id="
+		canary = 0xA5
+	)
+	buf := make([]byte, len(prefix)+20+1+16)
+	check := func(name, want string, appendTo func(dst []byte) []byte) {
+		t.Helper()
+		for _, spare := range []int{len(want) + 9, len(want), len(want) - 1, 0} {
+			for i := range buf {
+				buf[i] = canary
+			}
+			copy(buf, prefix)
+			got := appendTo(buf[: len(prefix) : len(prefix)+spare])
+			if string(got) != prefix+want {
+				t.Fatalf("%s with %d spare bytes = %q, want %q", name, spare, got, prefix+want)
+			}
+			behind := len(prefix) + spare
+			if spare >= len(want) {
+				behind = len(prefix) + len(want)
+				if &got[0] != &buf[0] {
+					t.Fatalf("%s with %d spare bytes left the array that it fits in", name, spare)
+				}
+			}
+			for i := behind; i < len(buf); i++ {
+				if buf[i] != canary {
+					t.Fatalf("%s with %d spare bytes wrote byte %d, behind its result", name, spare, i)
+				}
+			}
+		}
+	}
+	checkValue := func(n uint64) {
+		t.Helper()
+		check("AppendUint", strconv.FormatUint(n, 10), func(dst []byte) []byte { return AppendUint(dst, n) })
+		if n <= math.MaxInt64 {
+			check("AppendInt", strconv.FormatInt(int64(n), 10), func(dst []byte) []byte { return AppendInt(dst, int64(n)) })
+			check("AppendInt", strconv.FormatInt(-int64(n), 10), func(dst []byte) []byte { return AppendInt(dst, -int64(n)) })
+		}
+	}
+
+	for n := range uint64(12_000) {
+		checkValue(n)
+	}
+	// Every count of digits at its first and last value, and the values around each lane group.
+	for _, p := range pow10 {
+		for _, n := range []uint64{p - 1, p, p + 1, p * 5, p*9 + p/3} {
+			checkValue(n)
+		}
+	}
+	for _, n := range []uint64{
+		99999999, 100000000, 100000001, 1234500000, 100000000_00000001,
+		9999999999999999, 10000000000000000, 10000000000000001,
+		math.MaxInt32, math.MaxUint32, math.MaxInt64, math.MaxInt64 + 1, math.MaxUint64,
+	} {
+		checkValue(n)
+	}
+	check("AppendInt", "-9223372036854775808", func(dst []byte) []byte { return AppendInt(dst, math.MinInt64) })
+	rng := rand.New(rand.NewSource(2)) //nolint:gosec // deterministic test data
+	for range 4000 {
+		x := rng.Uint64()
+		checkValue(x >> (x % 64))
+	}
+}
+
 // The narrow formatters have tables and shortcuts of their own.
 func Test_Format_StrconvParity_Exhaustive(t *testing.T) {
 	t.Parallel()
