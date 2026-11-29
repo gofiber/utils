@@ -811,7 +811,9 @@ as two or three words that overlap and lie inside the result. With room in
 `dst` there is no buffer, and no copy of a length that is only known at run
 time; no byte behind the result is written, which a test checks with a
 canary for every count of digits and both signs. A `dst` that has to grow
-takes the buffer and `append`. Against the code before these changes,
+takes the buffer and `append`, and grows once, for a sign and its digits
+together: a second test counts the allocations with every amount of room
+short of the result. Against the code before these changes,
 measured as pairs on an Intel Xeon @ 2.10GHz: `FormatInt` takes 0.83 ns to 0.86 ns for 7, 42 or 404, where it took 1.3 ns to 1.4 ns for the first two and 13.3 ns, with an allocation, for the third; it takes 6% to 7% less for a new string of four to eight digits, and what it took from nine on, where the allocation is nearly all of it. `AppendInt` takes 1.5 ns to 1.6 ns for those three values (2.6 ns to 2.7 ns and 5.2 ns before), 2.2 ns for 8080 (5.2 ns), 4.2 ns for 65535 or 12345678 (5.4 ns), 6.8 ns for 2147483647 (7.9 ns), 9.0 ns for the largest `int64` (9.4 ns) and 2.4 ns for -1000 (7.8 ns). Ten values of one to six digits in turn take both of them half the time. Over the 171 inputs of the comparison the geometric mean is -44%, and none of them is slower.
 
 The output is pinned to `strconv` by a dense sweep

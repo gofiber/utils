@@ -386,6 +386,13 @@ func AppendInt(dst []byte, n int64) []byte {
 		lo := u - hi*100
 		return append(dst, '-', decimalPairs[2*hi], decimalPairs[2*hi+1], decimalPairs[2*lo], decimalPairs[2*lo+1])
 	}
+	if len(dst) >= cap(dst) {
+		// No room for the sign: appended on its own it would grow dst, to as little as 8 bytes,
+		// and the digits behind it would grow it a second time. The test is written as >= for
+		// the compiler, which then knows that the sign fits and appends it with no test of its
+		// own: a dst with room pays nothing for this one.
+		return appendIntGrow(dst, u)
+	}
 	return appendUintLong(append(dst, '-'), u)
 }
 
@@ -450,5 +457,17 @@ func appendUintLong(dst []byte, n uint64) []byte {
 func appendUintGrow(dst []byte, n uint64) []byte {
 	var buf digitsBuf
 	i := uintToBuf(&buf.b, n)
+	return append(dst, buf.b[i:]...)
+}
+
+// appendIntGrow is AppendInt for a negative value of five digits and more, of the magnitude n,
+// and a dst that is full: the sign and the digits go through the buffer together, and one
+// append makes the room for both.
+//
+//go:noinline
+func appendIntGrow(dst []byte, n uint64) []byte {
+	var buf digitsBuf
+	i := uintToBuf(&buf.b, n) - 1
+	buf.b[i] = '-'
 	return append(dst, buf.b[i:]...)
 }

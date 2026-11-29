@@ -542,6 +542,49 @@ func Test_Append_Capacity(t *testing.T) {
 	}
 }
 
+// Test_Append_GrowsOnce is not parallel: AllocsPerRun needs nothing else allocating. A dst
+// without room for a value grows once, whatever part of the value it still has room for, and
+// one with room for all of it does not grow. A sign appended on its own grows a full dst to as
+// little as 8 bytes, and the digits behind it would grow it a second time.
+func Test_Append_GrowsOnce(t *testing.T) {
+	var sink []byte
+	backing := make([]byte, 64)
+	// What growing once allocates is measured, not assumed: it is what strconv takes to append
+	// to a dst that is full.
+	full := backing[:8:8]
+	once := testing.AllocsPerRun(20, func() { sink = strconv.AppendInt(full, -1, 10) })
+	require.Equal(t, "-1", string(sink[8:]))
+	check := func(name, want string, appendTo func(dst []byte) []byte) {
+		t.Helper()
+		for _, used := range []int{0, 4, 9} {
+			for spare := 0; spare <= len(want); spare++ {
+				dst := backing[: used : used+spare]
+				allocs := testing.AllocsPerRun(5, func() { sink = appendTo(dst) })
+				if string(sink[used:]) != want {
+					t.Fatalf("%s behind %d bytes with %d spare = %q, want %q", name, used, spare, sink[used:], want)
+				}
+				wantAllocs := once
+				if spare == len(want) {
+					wantAllocs = 0
+				}
+				if allocs != wantAllocs {
+					t.Fatalf("%s(%s) behind %d bytes with %d spare: %v allocations, want %v", name, want, used, spare, allocs, wantAllocs)
+				}
+			}
+		}
+	}
+	// Every count of digits, with and without a sign.
+	for _, p := range pow10 {
+		check("AppendUint", strconv.FormatUint(p, 10), func(dst []byte) []byte { return AppendUint(dst, p) })
+		if p <= math.MaxInt64 {
+			check("AppendInt", strconv.FormatInt(int64(p), 10), func(dst []byte) []byte { return AppendInt(dst, int64(p)) })
+			check("AppendInt", strconv.FormatInt(-int64(p), 10), func(dst []byte) []byte { return AppendInt(dst, -int64(p)) })
+		}
+	}
+	check("AppendInt", "-9223372036854775808", func(dst []byte) []byte { return AppendInt(dst, math.MinInt64) })
+	require.InDelta(t, once, testing.AllocsPerRun(20, func() { sink = AppendInt(nil, -10000000) }), 0)
+}
+
 // The narrow formatters have tables and shortcuts of their own.
 func Test_Format_StrconvParity_Exhaustive(t *testing.T) {
 	t.Parallel()
