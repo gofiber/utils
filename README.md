@@ -22,6 +22,14 @@ Each table below starts with the `go test` command that produced it. Maintainers
 numbers with `make benchupdate`, or by commenting `/bench-readme` (arm64) or
 `/bench-readme-amd64` on a pull request.
 
+The tables are single runs. What the sections further down say about a change is measured
+against the code before it, with `benchstat` over repeated runs of several builds whose
+function layouts differ (`-ldflags=-randlayout=N`), or, where they say "as pairs", on a
+shared machine whose speed changes for seconds at a time: every input is then run on the old
+and on the new code back to back on one CPU, for twelve layouts of each twice, and the
+figure is the median of the 24 ratios, with a sign test of them for whether it is more than
+chance.
+
 Environment:
 goos: darwin
 goarch: arm64
@@ -628,10 +636,11 @@ up to its first byte that needs something, which most never have, and its
 last two words are read as they come, overlapping what was scanned. Behind
 an escape in the last 8 bytes, where another one is likely, the bytes are
 looked up one at a time.
-In a run of non-ASCII bytes, a well-formed two- or three-byte rune is told
-from its bytes, without a scan or a `utf8.DecodeRune` call for each; four-byte
-runes and malformed ones still go through `DecodeRune`, and a test compares
-every lead byte with every second byte against it. A `dst` too small for a
+In a run of non-ASCII bytes, a well-formed rune of two, three or four bytes
+is told from its bytes, and so are U+2028, U+2029 and a byte that belongs to
+no rune: `utf8.DecodeRune` is not called, and tests compare every lead byte
+with every second byte, and four-byte runes at the edges of their ranges,
+against a reference that decodes a rune at a time. A `dst` too small for a
 value of 7 bytes or more and its quotes grows once, to hold them, where
 appending the quotes and the value in turn grew a `nil` one two to five
 times; a shorter value fits the 8 bytes an append takes at the least. This
@@ -645,14 +654,16 @@ eight with a quote in it: benchstat over six builds with different
 function layouts, four to six runs each, on an Intel Xeon @ 2.30GHz gives
 it -29% (13.2 ns to 9.4 ns a value) against the byte loop that read such
 values before and took a branch on every length, and a single clean value
--43% at 2 bytes, -45% at 7, -39% at 12, -51% at 16 and -52% at 64. The price
-is paid by a value of under 8 bytes that has something to escape, when
-that one value is escaped again and again as a benchmark of a single
-input does: `{"a":1}` takes up to 4% more (18.1 ns to 18.6 ns in one
-measurement, 18.2 ns to 19.0 ns in another), `"a`, `a&b` and `a\tb\tc`
-0.4 ns to 1 ns more, 3% to 10%, and a value that is an invalid byte, a
-four-byte rune or U+2028, or `a\xffb`, 1 ns to 3 ns more, 11% to 27%, and
-up to 4 ns into a `nil` dst.
+-43% at 2 bytes, -45% at 7, -39% at 12, -51% at 16 and -52% at 64.
+
+A value of under 8 bytes that has something to escape is not worth the
+words. ASCII of that length with an escape in it, and a value of under 4
+bytes that is not all plain, are written by one loop over bytes and runes
+that appends as it goes; a value of 4 to 7 bytes with a rune in it is still
+scanned as one word, and stored as two 4-byte windows where it turns out to
+need no escape. Against that same byte loop, with one such value escaped
+again and again as a benchmark of a single input does, and measured as
+pairs on an Intel Xeon @ 2.10GHz: a quote alone takes 5.1 ns where it took 7.9 ns, 33% less; `a"` takes 18% less, `a&b` 22%, `<b>` 37%, `a\tb\tc` 26%, `{"a":1}` 20%, an invalid byte 27%, `a\xffb` 21%, U+2028 17%, `Zürich` 14%, `hello"` 11%, `"hello!` 4% and a four-byte rune 3%. Of the 184 inputs that the comparison runs, from an empty value to 256 bytes, into a `dst` with room, as a byte slice and into a `nil` one, 176 take less by more than chance allows and none takes more.
 
 ## IP address parsing
 
@@ -778,26 +789,32 @@ of multiplies, shifts, and masks (the SWAR inverse of the 8-digit parse
 step in `ParseInt`), so a 64-bit value costs at most three such
 conversions and two divisions, all independent of each other, instead of
 one dependent divide-and-store per digit; the first significant digit is
-found with a trailing-zero count. Values below 100 come from a
-precomputed table, and a value below 1000 is three bytes of one constant
-string, so `FormatUint`, `FormatInt` and their narrower forms allocate
-nothing for it: a status code, a page number or a rate-limit count costs
-a table offset where `strconv` allocates from 100 on. Such a result is
-shared by every call and, from 100 on, part of the program's read-only
-data: it must not be written through an unsafe view such as `UnsafeBytes`
-gives. `AppendUint` and `AppendInt` write three- and four-digit values,
-as a status code or a port is, from the same tables, without the word of
-digits and the copy out of it; the buffer that longer values go through
-is kept on a word boundary, as its lane groups are stored and copied out
-as words. `FormatInt`, `FormatInt32` and `AppendInt` make these tests
-themselves and hand a longer positive value to the general path behind
-them, so that it is tested no more often than it was before the
-shortcuts: against the code without them, benchstat over six builds with
-different function layouts, five runs each, on an Intel Xeon @ 2.30GHz
-finds no value that `FormatInt` or `AppendInt` formats more than 2% slower,
-`AppendInt` 2% to 4% faster from five to eight digits, and `AppendUint`
-0.1 ns slower, 1.5%, at nine to thirteen digits, for the one test that
-sends the shorter values to the tables. The output is pinned to `strconv` by a dense sweep
+found with a trailing-zero count. The values from -99 to 999 come from one
+table of strings, indexed by the value plus 99, so that a single unsigned
+compare tells whether a value has a result there, whatever its sign; from
+100 on, an entry is three bytes of one constant string. `FormatUint`,
+`FormatInt` and their narrower forms are that compare and a call for
+everything else, which is small enough for the compiler to inline: a
+status code, a page number or a rate-limit count costs its caller a
+compare and a load, with no call and no allocation, where `strconv`
+allocates from 100 on. Such a result is shared by every call and, from 100
+on, part of the program's read-only data: it must not be written through
+an unsafe view such as `UnsafeBytes` gives. Being inlined, a formatter that
+is called through a function value pays for two calls from 1000 on, and
+the table is 1099 string headers, 17.6 KB. Behind it, a value of up to
+eight digits is one lane group, written into a word of its own, and a
+longer one goes through a buffer of two or three.
+
+`AppendUint` and `AppendInt` write one to four digits as bytes from the
+tables, and from five digits on store the lane groups into `dst` itself,
+as two or three words that overlap and lie inside the result. With room in
+`dst` there is no buffer, and no copy of a length that is only known at run
+time; no byte behind the result is written, which a test checks with a
+canary for every count of digits and both signs. A `dst` that has to grow
+takes the buffer and `append`. Against the code before these changes,
+measured as pairs on an Intel Xeon @ 2.10GHz: `FormatInt` takes 0.83 ns to 0.86 ns for 7, 42 or 404, where it took 1.3 ns to 1.4 ns for the first two and 13.3 ns, with an allocation, for the third; it takes 6% to 7% less for a new string of four to eight digits, and what it took from nine on, where the allocation is nearly all of it. `AppendInt` takes 1.5 ns to 1.6 ns for those three values (2.6 ns to 2.7 ns and 5.2 ns before), 2.2 ns for 8080 (5.2 ns), 4.2 ns for 65535 or 12345678 (5.4 ns), 6.8 ns for 2147483647 (7.9 ns), 9.0 ns for the largest `int64` (9.4 ns) and 2.4 ns for -1000 (7.8 ns). Ten values of one to six digits in turn take both of them half the time. Over the 171 inputs of the comparison the geometric mean is -44%, and none of them is slower.
+
+The output is pinned to `strconv` by a dense sweep
 plus every decimal and lane-group boundary. `GetMIME` in the same spirit
 looks up extensions through a hash table keyed by the extension packed
 into one lower-cased word with its length in the top lane, so a hit is a
@@ -1182,37 +1199,39 @@ values around each width's limits, and fuzzing. All of them forward to one
 body, the 8-bit pair behind a loop of its own for up to three digits. An
 input of 1 to 20 digits and nothing else, as nearly every one is, is read
 with no test for overflow until the end: 19 digits cannot leave a `uint64`,
-and the twentieth is added with a check of the carry. Up to three digits
-are read a byte at a time, four to seven as a single word built from two
-overlapping 4-byte windows behind `0`s, and eight or more as one or two
-8-digit words (one test and three multiplications for the eight digits,
-the SWAR step) and a rest, which is a byte loop for one or two digits and a
-last, overlapping word for three to seven. Up to eight digits after a sign
-are read in the same way where they stand; more of them by a second call
-to the same body, as reading them in place would make every load of an
-unsigned input wait for its first byte. What the body calls for the rest
-it calls last, so that it keeps none of its arguments for after a call. An
-input that is no number of the type gets its error without being read
+and the twentieth is added with a check of the carry. The body is a case
+for each range of lengths, and none of them is a loop. One digit returns
+after its test; of two or three the last is read as `s[k-1]` for both and
+the third is added by a conditional move, so that a caller with inputs of
+mixed lengths meets one branch on the length where a byte loop has one for
+every digit. Four to seven digits are a single word built from two
+overlapping 4-byte windows with one shift; eight are one 8-digit word (one
+test and three multiplications, the SWAR step); nine to fifteen are that
+word and either one or two digits read in a straight line or a last,
+overlapping word, whose lanes of digits that were read before are cleared
+with a mask from a table; sixteen to twenty are two words and the same. A
+sign and up to 19 digits are read in the same way where they stand, behind
+one test of the first byte that tells a digit from a sign and from no
+number at all. The helpers of these paths are called in the condition of an
+`if`: a line that only calls an inlined helper leaves a one-byte no-op in
+the machine code, the mark of where the call was.
+
+An input that is no number of the type gets its error without being read
 again wherever the kind of error is known: digits and nothing else are out
 of range, and a byte that is no digit is a syntax error unless enough
 digits stand before it to be out of range first, which strconv reports
 then. Only that case and an input of over 20 bytes, which is valid with
-zeros in front, go to the general loop. `Benchmark_ParseUint_DigitRuns`
-times each length, `Benchmark_ParseInt_Signed` the inputs with a sign and
+zeros in front and is read by words as long as they are zeros, go to the
+general loop. An error is an allocation, which is most of its time, and it
+is made without a pointer that the garbage collector has to be told of
+while it marks: the name of the parser and an empty input are stored as
+the constants they are, by `ParseInt` where the error is found and by the
+other parsers behind a call, which keeps the body from holding on to
+anything for them. `Benchmark_ParseUint_DigitRuns` times each length,
+`Benchmark_ParseInt_Signed` the inputs with a sign and
 `Benchmark_ParseInt_Rejected` those that are no number; their current
 numbers are in the amd64 block above. Against the loops this body replaced,
-benchstat over six builds with different function layouts, four runs each,
-on an Intel Xeon @ 2.30GHz gives `ParseInt` -39% for a sign and one digit,
--34% for a sign and four, no change for a sign and nine, and -22% for a
-sign and thirteen. An error is an allocation, which is most of its time:
-`ParseInt` rejects `abc` and `12a4` 5% to 6% slower than its own loop did
-(`abc`: 26.9 ns to 28.5 ns), `-abc` 14% faster and an empty input as
-before, and the narrower and native-width parsers reject an empty input,
-a lone sign and a signed value out of their range 1 ns to 4 ns slower, 4%
-to 17%. Of the valid inputs, one of over 20 bytes takes about 1.5 ns more
-on its way to the general loop, a sign and ten digits in `ParseInt32` and
-`ParseNativeInt` 0.9 ns more, and exactly eight digits in `ParseInt` 0.5 ns
-more.
+measured as pairs on an Intel Xeon @ 2.10GHz: `ParseInt` takes 2.1 ns for one digit (2.6 ns before), 2.9 ns for three (3.8 ns), 3.7 ns for four or seven (4.7 ns and 6.1 ns), 3.2 ns for eight (4.0 ns), 4.2 ns for ten (5.5 ns), 4.7 ns for thirteen (7.2 ns) and 5.9 ns for nineteen (7.7 ns); 3.2 ns for a sign and one digit (5.1 ns) and 6.0 ns for a sign and ten (9.0 ns). A pass over 4096 values of one to four digits in random order takes `ParseInt` and `ParseUint` 53% less, one over values of one to nine digits 58% less, and one with a sign in front of half of them 52% less. An input that is no number costs what it did or less: `ParseInt` rejects `abc` and `true` in the same time (29.5 ns and 29.7 ns for the first), `12a4` in 5% less and an empty input in 4% less, and the narrower parsers reject `abc` in 16% less and a value out of their range in 5% less. Over the 631 inputs of the comparison the geometric mean is -21%, and none of them is slower.
 
 ## Float parsing
 
@@ -1486,32 +1505,38 @@ the scan-only path that finds nothing to convert, and -5% to -17% for the
 allocating conversions, where the allocation dominates. The arm64 catalog
 rows above were not regenerated for that change.
 
-`ToLower` and `ToUpper` of both packages are now one generic body in
-`internal/caseconv`, which they forward to, so that the call is to that
-body itself. What most calls get is an input with nothing to convert:
-Fiber lower-cases the path of every request for its case-insensitive
-routes, and the path is in lower case already. Up to 64 bytes, such an
-input is settled without the scan that looks for the first letter to
-convert. Up to three bytes are looked up, one alone, as the path `/` is,
-with a single lookup; four to seven are one word of two overlapping 4-byte
-windows; eight to fifteen are two words; and 16 to 64 are the first word,
-behind a branch of its own, as an input in mixed case mostly starts with
-a letter to convert, and then three, five or seven more by the length,
-the last ones overlapping the first, in one branch. An input that does
-have a letter to convert is copied up to the word that holds the first
-one, or to one before it, and converted from there. Against the scan
-alone, benchstat over six builds with different function layouts, four
-runs each, on an Intel Xeon @ 2.30GHz gives an input with nothing to
-convert no change at 1 byte, -17% at 3, -62% at 7, -41% at 10, -21% at 17,
--34% at 31, no change at 40, -14% at 50 and no change at 68, past the
-limit; `Benchmark_ToLower_Unchanged` in the `strings` package reproduces it,
-and its numbers are in the amd64 block of the decimal formatting section.
-A conversion, which allocates its result, stays within 5% of the scan's
-either way: where the first letter to convert stands late in an input of
-16, 17 or 33 bytes it takes 0.7 ns to 0.9 ns more, 3% to 4%, for the words
-that were tested ahead of it, and at most other lengths a little less. Of
-the inputs with nothing to convert, an empty byte slice takes 0.15 ns
-more and a byte slice of 65 to 128 bytes 0.3 ns, 2% to 4%.
+`ToLower` and `ToUpper` of both packages forward to `internal/caseconv`,
+which has their body four times, for a string and for a byte slice and for
+each direction. As one generic function it took a dictionary in the
+register where its argument would start, which costs a byte slice that is
+returned as it came a move of its three words on the way in and on the way
+out. What most calls get is an input with nothing to convert: Fiber
+lower-cases the path of every request for its case-insensitive routes, and
+the path is in lower case already. Up to 64 bytes, such an input is settled
+without the scan that looks for the first letter to convert. Up to three
+bytes are looked up, one alone, as the path `/` is, with a single lookup;
+four to seven are one word of two overlapping 4-byte windows; eight to
+fifteen are two words; and 16 to 64 are the first word, behind a branch of
+its own, as an input in mixed case mostly starts with a letter to convert,
+and then three, five or seven more by the length, the last ones overlapping
+the first, in one branch. An input of up to 32 bytes that does have a
+letter to convert is converted as the words it was read as; a longer one is
+copied up to the word that holds the first such letter, or to one before
+it, and converted from there.
+
+No line of these tests, or of the loop that converts, is a call of an
+inlined helper and nothing else. The compiler marks the place of every
+inlined call, on an instruction of the same source line if there is one
+and with a one-byte no-op if there is none, and a line such as
+`w0, w1 := swar.Load8(a, 0), swar.Load8(a, 8)` has none: its instructions
+belong to the lines of `Load8`. The test of 33 to 48 bytes ran through
+eleven such no-ops, and the conversion loop through twelve for every 32
+bytes, close enough together for its speed to depend on the address the
+function was linked at. `Benchmark_ToLower_Unchanged` in the `strings`
+package times the inputs with nothing to convert, and its numbers are in
+the amd64 block of the decimal formatting section. Against the scan and
+the generic body before all of this, measured as pairs on an Intel Xeon @
+2.10GHz: an input with nothing to convert takes `strings.ToLower` the same at 1 byte, 15% less at 3, 40% less at 7, 38% less at 8, 16 and 32, 13% less at 33, 39% less at 48, 28% less at 64, 4% less at 65, 10% less at 128 and 14% less at 1024, and `bytes.ToLower` the same for an empty slice and for one byte, 31% to 40% less from 8 to 48 bytes but for 33, where it is 15% less, and 24% less at 64. A conversion, which allocates its result, takes 7% to 13% less at 16 and 32 bytes where only the last byte is a letter to convert, 6% less at 1024, and what it took at 33 and at 128. Over the 293 inputs of the comparison in the two packages the geometric means are -15% and -14%, and none of them is slower.
 
 Comparing the base and head test binaries also showed the untouched
 `MemchrPair` kernel ~10% slower at 4KiB, purely because the linker had
