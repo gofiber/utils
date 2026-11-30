@@ -32,8 +32,7 @@ func buildJSONSafeTable() [256]bool {
 // \ufffd. That is byte-identical to json.Marshal of s through Go 1.26; from Go 1.27 Marshal writes
 // a raw U+FFFD for an invalid byte instead, and both decode to the same string. dst must not alias
 // s. One too small for an s of 7 bytes or more and its quotes grows once, to hold them, and with
-// the escapes as append does. Nothing is written to dst behind the result, in capacity that may
-// hold bytes of the caller's.
+// the escapes as append does. Where dst has room for the result, nothing is written behind it.
 func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 	bs := unsafeconv.Bytes(s)
 	n := len(bs)
