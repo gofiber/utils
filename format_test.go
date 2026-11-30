@@ -146,6 +146,7 @@ func Benchmark_FormatUint(b *testing.B) {
 		value uint64
 	}{
 		{"small", 42},
+		{"hundreds", 404},
 		{"medium", 123456789},
 		{"large", math.MaxUint64},
 	}
@@ -173,6 +174,7 @@ func Benchmark_FormatInt(b *testing.B) {
 	}{
 		{"small_pos", 42},
 		{"small_neg", -42},
+		{"hundreds_pos", 404},
 		{"medium_pos", 123456789},
 		{"medium_neg", -123456789},
 		{"large_pos", math.MaxInt64},
@@ -322,6 +324,8 @@ func Benchmark_AppendInt(b *testing.B) {
 	}{
 		{"small_neg", -42},
 		{"medium_neg", -123456789},
+		{"status", 200},
+		{"port", 8080},
 	}
 	dst := make([]byte, 0, 32)
 
@@ -339,6 +343,34 @@ func Benchmark_AppendInt(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Test_Format_SmallAllocatesNothing is not parallel: AllocsPerRun needs nothing else allocating.
+// Up to 999, and down to -99, a decimal string is a piece of a table.
+func Test_Format_SmallAllocatesNothing(t *testing.T) {
+	var sink string
+	for _, n := range []int64{0, 7, 10, 99, 100, 200, 404, 999, -1, -99} {
+		want := strconv.FormatInt(n, 10)
+		boxed := any(int(n)) // ahead of the measurement: boxing an int of 256 or more allocates
+		forms := map[string]func() string{
+			"FormatInt":   func() string { return FormatInt(n) },
+			"FormatInt32": func() string { return FormatInt32(int32(n)) },
+			"FormatInt16": func() string { return FormatInt16(int16(n)) },
+			"ToString":    func() string { return ToString(boxed) },
+		}
+		if n >= 0 {
+			forms["FormatUint"] = func() string { return FormatUint(uint64(n)) }
+			forms["FormatUint32"] = func() string { return FormatUint32(uint32(n)) }
+			forms["FormatUint16"] = func() string { return FormatUint16(uint16(n)) }
+		}
+		for name, form := range forms {
+			require.InDelta(t, 0, testing.AllocsPerRun(20, func() { sink = form() }), 0, "%s(%d)", name, n)
+			require.Equal(t, want, sink, "%s(%d)", name, n)
+		}
+	}
+	// One more digit, or a sign before three, is a string of its own.
+	require.InDelta(t, 1, testing.AllocsPerRun(20, func() { sink = FormatInt(1000) }), 0)
+	require.InDelta(t, 1, testing.AllocsPerRun(20, func() { sink = FormatInt(-100) }), 0)
 }
 
 func Test_UintDigits_IntDigits(t *testing.T) {
@@ -439,6 +471,118 @@ func Test_Format_Sweep(t *testing.T) {
 		check(x)
 		check(x >> (x % 64))
 	}
+}
+
+// AppendUint and AppendInt store five digits and more into dst as words where it has room for
+// them. With more room than the result takes, with exactly that and with one byte less, behind
+// a prefix: the prefix stays, the result is strconv's, it stays in the array that it fits in,
+// and no byte behind it is written, in capacity that may hold bytes of the caller's.
+func Test_Append_Capacity(t *testing.T) {
+	t.Parallel()
+	const (
+		prefix = "id="
+		canary = 0xA5
+	)
+	buf := make([]byte, len(prefix)+20+1+16)
+	check := func(name, want string, appendTo func(dst []byte) []byte) {
+		t.Helper()
+		for _, spare := range []int{len(want) + 9, len(want), len(want) - 1, 0} {
+			for i := range buf {
+				buf[i] = canary
+			}
+			copy(buf, prefix)
+			got := appendTo(buf[: len(prefix) : len(prefix)+spare])
+			if string(got) != prefix+want {
+				t.Fatalf("%s with %d spare bytes = %q, want %q", name, spare, got, prefix+want)
+			}
+			behind := len(prefix) // a dst that has to grow keeps its spare capacity as it was
+			if spare >= len(want) {
+				behind = len(prefix) + len(want)
+				if &got[0] != &buf[0] {
+					t.Fatalf("%s with %d spare bytes left the array that it fits in", name, spare)
+				}
+			}
+			for i := behind; i < len(buf); i++ {
+				if buf[i] != canary {
+					t.Fatalf("%s with %d spare bytes wrote byte %d, behind its result", name, spare, i)
+				}
+			}
+		}
+	}
+	checkValue := func(n uint64) {
+		t.Helper()
+		check("AppendUint", strconv.FormatUint(n, 10), func(dst []byte) []byte { return AppendUint(dst, n) })
+		if n <= math.MaxInt64 {
+			check("AppendInt", strconv.FormatInt(int64(n), 10), func(dst []byte) []byte { return AppendInt(dst, int64(n)) })
+			check("AppendInt", strconv.FormatInt(-int64(n), 10), func(dst []byte) []byte { return AppendInt(dst, -int64(n)) })
+		}
+	}
+
+	for n := range uint64(12_000) {
+		checkValue(n)
+	}
+	// Every count of digits at its first and last value, and the values around each lane group.
+	for _, p := range pow10 {
+		for _, n := range []uint64{p - 1, p, p + 1, p * 5, p*9 + p/3} {
+			checkValue(n)
+		}
+	}
+	for _, n := range []uint64{
+		99999999, 100000000, 100000001, 1234500000, 100000000_00000001,
+		9999999999999999, 10000000000000000, 10000000000000001,
+		math.MaxInt32, math.MaxUint32, math.MaxInt64, math.MaxInt64 + 1, math.MaxUint64,
+	} {
+		checkValue(n)
+	}
+	check("AppendInt", "-9223372036854775808", func(dst []byte) []byte { return AppendInt(dst, math.MinInt64) })
+	rng := rand.New(rand.NewSource(2)) //nolint:gosec // deterministic test data
+	for range 4000 {
+		x := rng.Uint64()
+		checkValue(x >> (x % 64))
+	}
+}
+
+// Test_Append_GrowsOnce is not parallel: AllocsPerRun needs nothing else allocating. A dst
+// without room for a value grows once, whatever part of the value it still has room for, and
+// one with room for all of it does not grow. A sign appended on its own grows a full dst to as
+// little as 8 bytes, and the digits behind it would grow it a second time.
+func Test_Append_GrowsOnce(t *testing.T) {
+	var sink []byte
+	backing := make([]byte, 64)
+	// What growing once allocates is measured, not assumed: it is what strconv takes to append
+	// to a dst that is full.
+	full := backing[:8:8]
+	once := testing.AllocsPerRun(20, func() { sink = strconv.AppendInt(full, -1, 10) })
+	require.Equal(t, "-1", string(sink[8:]))
+	check := func(name, want string, appendTo func(dst []byte) []byte) {
+		t.Helper()
+		for _, used := range []int{0, 4, 9} {
+			for spare := 0; spare <= len(want); spare++ {
+				dst := backing[: used : used+spare]
+				allocs := testing.AllocsPerRun(5, func() { sink = appendTo(dst) })
+				if string(sink[used:]) != want {
+					t.Fatalf("%s behind %d bytes with %d spare = %q, want %q", name, used, spare, sink[used:], want)
+				}
+				wantAllocs := once
+				if spare == len(want) {
+					wantAllocs = 0
+				}
+				if allocs != wantAllocs {
+					t.Fatalf("%s(%s) behind %d bytes with %d spare: %v allocations, want %v", name, want, used, spare, allocs, wantAllocs)
+				}
+			}
+		}
+	}
+	// Every count of digits, with and without a sign.
+	for _, p := range pow10 {
+		check("AppendUint", strconv.FormatUint(p, 10), func(dst []byte) []byte { return AppendUint(dst, p) })
+		if p <= math.MaxInt64 {
+			check("AppendInt", strconv.FormatInt(int64(p), 10), func(dst []byte) []byte { return AppendInt(dst, int64(p)) })
+			check("AppendInt", strconv.FormatInt(-int64(p), 10), func(dst []byte) []byte { return AppendInt(dst, -int64(p)) })
+		}
+	}
+	check("AppendInt", "-9223372036854775808", func(dst []byte) []byte { return AppendInt(dst, math.MinInt64) })
+	require.InDelta(t, once, testing.AllocsPerRun(20, func() { sink = AppendInt(nil, -10000000) }), 0)
 }
 
 // The narrow formatters have tables and shortcuts of their own.

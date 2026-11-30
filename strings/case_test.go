@@ -165,6 +165,38 @@ func Benchmark_ToLower(b *testing.B) {
 	}
 }
 
+// Benchmark_ToLower_Unchanged times what most calls are: an input with nothing to convert, of the
+// lengths a path, a host or a header value has.
+func Benchmark_ToLower_Unchanged(b *testing.B) {
+	for _, tc := range []struct{ name, input string }{
+		{"1B", "/"},
+		{"3B", "/v1"},
+		{"7B", "/health"},
+		{"10B", "/api/users"},
+		{"17B", "/api/v1/users/123"},
+		{"31B", "application/json; charset=utf-8"},
+		{"40B", "/api/v1/orders/2026-11-28/items/000042/x"},
+		{"50B", "/api/v1/users/550e8400-e29b-41d4-a716-446655440000"},
+		{"68B", "/api/v1/users/550e8400-e29b-41d4-a716-446655440000/avatars/large.png"},
+	} {
+		var res string
+		b.Run(tc.name+"/fiber", func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				res = ToLower(tc.input)
+			}
+			require.Equal(b, tc.input, res)
+		})
+		b.Run(tc.name+"/default", func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				res = stdstrings.ToLower(tc.input)
+			}
+			require.Equal(b, tc.input, res)
+		})
+	}
+}
+
 // Test_Case_FirstChangePositions plants the single case-changing byte at
 // every position of every length up to 100, covering the caseconv scan's
 // 32-byte block loop, the word loop behind it, the overlapping tail, and the

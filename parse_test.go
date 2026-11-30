@@ -1014,7 +1014,9 @@ func Test_ParseInt_SWARPaths(t *testing.T) {
 		require.Equal(t, want, int64(0), s) // strconv returns 0 on syntax errors too
 	}
 
-	// Signed inputs with 8+ digit runs route through parseSigned's word path.
+	// Signed inputs: up to 8 digits after the sign are read in place, more of them go through
+	// parseInteger once more, and what that leaves (over 20 digits, errors) is
+	// parseIntegerRest's.
 	for _, s := range []string{
 		"-123456789", "+123456789012", "-9223372036854775808", "+9223372036854775807",
 		"-9223372036854775809", "-99999999999999999999", "-12345678a", "-000000001",
@@ -1062,6 +1064,64 @@ func Benchmark_ParseUint_DigitRuns(b *testing.B) {
 			for b.Loop() {
 				if _, err := ParseUint(s); err != nil {
 					b.Fatal("failed to parse uint")
+				}
+			}
+		})
+	}
+}
+
+// Benchmark_ParseInt_Signed times inputs with a sign: up to 8 digits after it are read in place,
+// more of them by a second call.
+func Benchmark_ParseInt_Signed(b *testing.B) {
+	for _, tc := range []struct{ name, in string }{
+		{"1digit", "-5"},
+		{"4digit", "-1234"},
+		{"9digit", "-123456789"},
+		{"13digit", "-1700000000000"},
+	} {
+		b.Run(tc.name+"/fiber", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := ParseInt(tc.in); err != nil {
+					b.Fatal("failed to parse int")
+				}
+			}
+		})
+		b.Run(tc.name+"/default", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := strconv.ParseInt(tc.in, 10, 64); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// Benchmark_ParseInt_Rejected times what is not a number, or not one of the type: the error is
+// allocated, and takes the time.
+func Benchmark_ParseInt_Rejected(b *testing.B) {
+	for _, tc := range []struct{ name, in string }{
+		{"empty", ""},
+		{"letters", "abc"},
+		{"digit-letter", "12a4"},
+		{"decimal", "1.5"},
+		{"sign-letters", "-abc"},
+		{"range", "9223372036854775808"},
+	} {
+		b.Run(tc.name+"/fiber", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := ParseInt(tc.in); err == nil {
+					b.Fatal("parsed what is not an int64")
+				}
+			}
+		})
+		b.Run(tc.name+"/default", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := strconv.ParseInt(tc.in, 10, 64); err == nil {
+					b.Fatal("parsed what is not an int64")
 				}
 			}
 		})
@@ -1170,6 +1230,34 @@ func assertAllIntParity(tb testing.TB, in string) {
 	}
 }
 
+// Twenty digits are the one length at which digits alone can leave a uint64: every value within
+// a few of 2^64 and of 10^19, the ones whose first 16 or last 4 digits are just above or below
+// those of 2^64, with either sign and with zeros in front.
+func Test_ParseInts_StrconvParity_TwentyDigits(t *testing.T) {
+	t.Parallel()
+	values := []string{
+		"18446744073709550000", "18446744073709551599", "18446744073709551699", "18446744073709559999",
+		"18446744073709560000", "18446744073709540000", "18446744073709549999", "18446744073709561615",
+		"18446744073709541616", "19999999999999999999", "20000000000000000000", "99999999999999999999",
+		"09223372036854775807", "09223372036854775808", "00000000000000000000", "00000000004294967296",
+	}
+	for _, exp := range []uint{63, 64} {
+		for d := int64(-4); d <= 4; d++ {
+			v := new(big.Int).Lsh(big.NewInt(1), exp)
+			values = append(values, v.Add(v, big.NewInt(d)).String())
+		}
+	}
+	for d := int64(-4); d <= 4; d++ {
+		v := new(big.Int).Exp(big.NewInt(10), big.NewInt(19), nil)
+		values = append(values, v.Add(v, big.NewInt(d)).String())
+	}
+	for _, v := range values {
+		for _, in := range []string{v, "-" + v, "+" + v, "0" + v, "-0" + v, v + "0", v[1:]} {
+			assertAllIntParity(t, in)
+		}
+	}
+}
+
 func Test_ParseInts_StrconvParity_Exhaustive(t *testing.T) {
 	t.Parallel()
 	forEachString("0159+-x ", 5, func(s string) {
@@ -1191,6 +1279,112 @@ func Test_ParseInts_StrconvParity_EveryByte(t *testing.T) {
 			assertAllIntParity(t, run+c)
 			assertAllIntParity(t, "-"+run+c)
 		}
+	}
+}
+
+// Every length the fast path tells apart (up to three digits, four to seven, and eight to
+// nineteen with a tail of at most two or of three to seven) and the two past it, with every
+// byte at every position, and with zeros before a value that fits each width.
+func Test_ParseInts_StrconvParity_EveryLength(t *testing.T) {
+	t.Parallel()
+	const digits = "9081726354908172635490"
+	for n := 1; n <= len(digits); n++ {
+		run := digits[:n]
+		assertAllIntParity(t, run)
+		for b := range 256 {
+			c := string([]byte{byte(b)})
+			for at := range n {
+				assertAllIntParity(t, run[:at]+c+run[at+1:])
+			}
+		}
+		for _, value := range []string{"7", "42", "127", "128", "255", "256", "32767", "32768", "65535", "65536", "2147483647", "2147483648", "4294967295", "4294967296"} {
+			if pad := n - len(value); pad >= 0 {
+				assertAllIntParity(t, strings.Repeat("0", pad)+value)
+			}
+		}
+	}
+}
+
+// Behind a sign, up to 19 digits are read where they stand, as one, two or three words, and more
+// by the general reader, which also takes what has zeros in front: every length of each, with
+// every byte at every position and with the values around each width's limits.
+func Test_ParseInts_StrconvParity_SignedAndPadded(t *testing.T) {
+	t.Parallel()
+	const digits = "9081726354908172635490817263"
+	bytesThatMatter := []byte{0, '+', '-', '.', '/', '0', '5', '9', ':', '_', 'a', 0x80, 0xff}
+	for n := 1; n <= len(digits); n++ {
+		run := digits[:n]
+		for _, sign := range []string{"-", "+"} {
+			assertAllIntParity(t, sign+run)
+			for _, b := range bytesThatMatter {
+				c := string([]byte{b})
+				for at := range n {
+					assertAllIntParity(t, sign+run[:at]+c+run[at+1:])
+				}
+			}
+		}
+	}
+	values := []string{
+		"0", "7", "127", "128", "129", "255", "256", "32767", "32768", "32769", "65535", "65536",
+		"2147483647", "2147483648", "2147483649", "4294967295", "4294967296",
+		"9223372036854775807", "9223372036854775808", "9223372036854775809",
+		"18446744073709551615", "18446744073709551616", "99999999999999999999",
+	}
+	for _, value := range values {
+		for pad := 0; pad+len(value) <= 44; pad++ {
+			in := strings.Repeat("0", pad) + value
+			for _, sign := range []string{"", "-", "+"} {
+				assertAllIntParity(t, sign+in)
+			}
+			if pad%5 != 4 {
+				continue
+			}
+			// A byte that is no digit, in the zeros, between them and the value, and in it.
+			for _, at := range []int{0, pad / 2, pad - 1, pad, pad + len(value)/2, len(in) - 1} {
+				assertAllIntParity(t, in[:at]+"x"+in[at+1:])
+				assertAllIntParity(t, "-"+in[:at]+"x"+in[at+1:])
+			}
+		}
+	}
+}
+
+// Every kind has its parser's name in its errors, the 8-bit ones too, whose parsers send
+// parseInteger only what their own loops leave, and an input of under four bytes is checked
+// against the range that it is given.
+func Test_parseInteger_EveryKind(t *testing.T) {
+	t.Parallel()
+	names := map[intKind]string{
+		kindUint64: "ParseUint", kindUint: "ParseNativeUint", kindUint32: "ParseUint32", kindUint16: "ParseUint16", kindUint8: "ParseUint8",
+		kindInt64: "ParseInt", kindInt: "ParseNativeInt", kindInt32: "ParseInt32", kindInt16: "ParseInt16", kindInt8: "ParseInt8",
+	}
+	for kind, name := range names {
+		for _, tc := range []struct {
+			in  string
+			err error
+		}{
+			{"", strconv.ErrSyntax},
+			{"x", strconv.ErrSyntax},
+			{"12x4", strconv.ErrSyntax},
+			{"200", strconv.ErrRange},
+			{"2000", strconv.ErrRange},
+			{"0000000000000000000000200", strconv.ErrRange},
+		} {
+			for _, got := range []func() (uint64, error){
+				func() (uint64, error) { return parseInteger(tc.in, kind, 127) },
+				func() (uint64, error) { return parseInteger([]byte(tc.in), kind, 127) },
+			} {
+				n, err := got()
+				var num *strconv.NumError
+				require.ErrorAs(t, err, &num, "%s(%q)", name, tc.in)
+				require.Zero(t, n)
+				require.Equal(t, name, num.Func)
+				require.Equal(t, tc.in, num.Num)
+				require.Equal(t, tc.err, num.Err, "%s(%q)", name, tc.in)
+			}
+		}
+		n, err := parseInteger("127", kind, 127)
+		require.NoError(t, err)
+		require.Equal(t, uint64(127), n)
 	}
 }
 
