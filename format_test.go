@@ -495,7 +495,7 @@ func Test_Append_Capacity(t *testing.T) {
 			if string(got) != prefix+want {
 				t.Fatalf("%s with %d spare bytes = %q, want %q", name, spare, got, prefix+want)
 			}
-			behind := len(prefix) + spare
+			behind := len(prefix) // a dst that has to grow keeps its spare capacity as it was
 			if spare >= len(want) {
 				behind = len(prefix) + len(want)
 				if &got[0] != &buf[0] {

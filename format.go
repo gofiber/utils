@@ -386,14 +386,19 @@ func AppendInt(dst []byte, n int64) []byte {
 		lo := u - hi*100
 		return append(dst, '-', decimalPairs[2*hi], decimalPairs[2*hi+1], decimalPairs[2*lo], decimalPairs[2*lo+1])
 	}
-	if len(dst) >= cap(dst) {
+	l := len(dst)
+	if l >= cap(dst) {
 		// No room for the sign: appended on its own it would grow dst, to as little as 8 bytes,
 		// and the digits behind it would grow it a second time. The test is written as >= for
 		// the compiler, which then knows that the sign fits and appends it with no test of its
 		// own: a dst with room pays nothing for this one.
 		return appendIntGrow(dst, u)
 	}
-	return appendUintLong(append(dst, '-'), u)
+	// The sign's byte is reserved, not written, until it is known which array holds the result:
+	// a dst that has to grow keeps its spare capacity as it was.
+	dst = appendUintLong(dst[:l+1], u)
+	dst[l] = '-'
+	return dst
 }
 
 // appendUintLong is AppendUint from 10000 on, five digits and more. Where dst has room for them
