@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/require"
 )
@@ -81,6 +82,23 @@ func swarIndexDigit(s string) int {
 	return -1
 }
 
+// swarIndexControl finds the first ASCII control byte via MatchControlMask,
+// with a scalar tail for the trailing sub-word bytes.
+func swarIndexControl(s string) int {
+	i := 0
+	for ; i+WordLen <= len(s); i += WordLen {
+		if m := MatchControlMask(Load8(s, i)); m != 0 {
+			return i + FirstLane(m)
+		}
+	}
+	for ; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c == 0x7F {
+			return i
+		}
+	}
+	return -1
+}
+
 // swarToLower lower-cases ASCII in place, one word at a time, with a scalar
 // tail — the loop internal/caseconv builds from the same primitives.
 func swarToLower(b []byte) {
@@ -123,6 +141,14 @@ func Test_BenchLoops_MatchStdlib(t *testing.T) {
 			// benchmark's default leg measures.
 			ds := string(d)
 			require.Equal(t, strings.IndexAny(ds, "0123456789"), swarIndexDigit(ds), "IndexDigit size %d at %d", n, at)
+
+			c := append([]byte(nil), src...)
+			if at >= 0 {
+				c[at] = '\r'
+			}
+			// On ASCII, unicode.IsControl is exactly the bytes below 0x20 and DEL.
+			cs := string(c)
+			require.Equal(t, strings.IndexFunc(cs, unicode.IsControl), swarIndexControl(cs), "IndexControl size %d at %d", n, at)
 		}
 		lower := append([]byte(nil), src...)
 		swarToLower(lower)
@@ -248,6 +274,28 @@ func Benchmark_IndexDigit(b *testing.B) {
 			var r int
 			for b.Loop() {
 				r = strings.IndexAny(s, "0123456789")
+			}
+			_ = r
+		})
+	}
+}
+
+func Benchmark_IndexControl(b *testing.B) {
+	for _, size := range benchSizes {
+		s := string(benchInput(size, size-1, '\r'))
+		b.Run(strconv.Itoa(size)+"B/fiber", func(b *testing.B) {
+			b.SetBytes(int64(size))
+			var r int
+			for b.Loop() {
+				r = swarIndexControl(s)
+			}
+			_ = r
+		})
+		b.Run(strconv.Itoa(size)+"B/default", func(b *testing.B) {
+			b.SetBytes(int64(size))
+			var r int
+			for b.Loop() {
+				r = strings.IndexFunc(s, unicode.IsControl)
 			}
 			_ = r
 		})

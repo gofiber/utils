@@ -99,6 +99,19 @@ func ExampleMatchRangeMask() {
 	// Output: 5 7
 }
 
+// ExampleMatchControlMask finds the control bytes of one word. The mask is
+// exact per lane, so it combines with other exact masks: here HTAB, which an
+// HTTP field value may contain, is taken back out of it.
+func ExampleMatchControlMask() {
+	w := swar.Load8("a\tb\r\ncd!", 0)
+	ctl := swar.MatchControlMask(w)
+	fmt.Println(swar.FirstLane(ctl), swar.LastLane(ctl))            //nolint:errcheck // example output
+	fmt.Println(swar.FirstLane(ctl &^ swar.MatchByteMask(w, '\t'))) //nolint:errcheck // example output
+	// Output:
+	// 1 4
+	// 3
+}
+
 // ExampleLoad8 shows the little-endian lane order: the byte at the lowest
 // index becomes lane 0, the least significant byte of the word.
 func ExampleLoad8() {

@@ -177,6 +177,61 @@ func Test_MatchRangeMask_Exhaustive(t *testing.T) {
 	}
 }
 
+func Test_MatchControlMask_Exhaustive(t *testing.T) {
+	t.Parallel()
+	// Exact mask: 0x80 iff the byte is below 0x20 or DEL, whatever the neighbors.
+	check := func(lanes [8]byte) {
+		m := MatchControlMask(wordFromLanes(lanes))
+		for i, v := range lanes {
+			want := uint64(0)
+			if v < 0x20 || v == 0x7F {
+				want = 0x80
+			}
+			if got := m >> (8 * i) & 0xFF; got != want {
+				t.Fatalf("lanes %v lane %d: got 0x%02x want 0x%02x", lanes, i, got, want)
+			}
+		}
+	}
+	// Every byte in every lane, among fills at the class boundaries and the
+	// high bytes a carry or borrow from a neighbor would disturb.
+	for c := range 256 {
+		for lane := range 8 {
+			for _, fill := range []byte{0x00, '\t', 0x1F, 0x20, 0x7E, 0x7F, 0x80, 0x9F, 0xA0, 0xFF} {
+				var lanes [8]byte
+				for i := range lanes {
+					lanes[i] = fill
+				}
+				lanes[lane] = byte(c)
+				check(lanes)
+			}
+		}
+	}
+	// Every pair of values in every two adjacent lanes.
+	for lane := range 7 {
+		for lo := range 256 {
+			for hi := range 256 {
+				for _, fill := range []byte{0x00, 0xFF} {
+					var lanes [8]byte
+					for i := range lanes {
+						lanes[i] = fill
+					}
+					lanes[lane], lanes[lane+1] = byte(lo), byte(hi)
+					check(lanes)
+				}
+			}
+		}
+	}
+
+	rng := rand.New(rand.NewSource(13)) //nolint:gosec // deterministic test data
+	for range 200000 {
+		var lanes [8]byte
+		for i := range lanes {
+			lanes[i] = byte(rng.Intn(256))
+		}
+		check(lanes)
+	}
+}
+
 func Test_FirstLane_LastLane(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, 8, FirstLane(0))

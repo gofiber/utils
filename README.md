@@ -713,7 +713,9 @@ bytes >= 0x80, so unlike
 flag the C1 range hidden inside it. Fiber spells this check by hand in
 half a dozen places — header values before they are echoed, request IDs,
 `Location` values, log fields, Basic auth credentials — and each copy is
-one of these two calls.
+one of these two calls. The word test inside both is exported as
+`swar.MatchControlMask`, an exact per-lane mask, for scans that check
+control bytes together with other byte classes in one pass.
 
 ## Byte-separator cuts
 
@@ -1317,7 +1319,7 @@ own length, and a size of zero allocates nothing.
 
 The [`swar`](swar/) package exports the SWAR (SIMD within a register)
 building blocks the helpers above are composed from: `Load8`/`Store8`,
-`Broadcast`, `ZeroLanes`, `MatchByteMask`/`MatchRangeMask`,
+`Broadcast`, `ZeroLanes`, `MatchByteMask`/`MatchRangeMask`/`MatchControlMask`,
 `ToLowerWord`/`ToUpperWord`, `FirstLane`/`LastLane`, and the `WordLen`,
 `Ones`, `HighBits`, and `LowSeven` constants. They are exported so
 downstream packages (Fiber itself, middleware) can fuse their own byte
@@ -1340,9 +1342,10 @@ from them: `Load8`/`Store8` vs `encoding/binary`'s little-endian
 `Uint64`/`PutUint64`, a `ZeroLanes` first-match scan vs
 `strings.IndexByte`, a `MatchByteMask`+`LastLane` reverse scan vs
 `bytes.LastIndexByte`, a `MatchRangeMask` digit scan vs
-`strings.IndexAny`, and an in-place `ToLowerWord` loop vs
-`bytes.ToLower`. The composed loops are pinned to the stdlib results by a
-dedicated test, and the numbers are tracked per commit on the
+`strings.IndexAny`, a `MatchControlMask` control-byte scan vs
+`strings.IndexFunc(s, unicode.IsControl)`, and an in-place `ToLowerWord`
+loop vs `bytes.ToLower`. The composed loops are pinned to the stdlib
+results by a dedicated test, and the numbers are tracked per commit on the
 [benchmark charts](https://gofiber.github.io/utils/benchmarks/). Note
 that `strings.IndexByte` is hand-written SIMD assembly and overtakes the
 portable SWAR scan on large inputs; the SWAR primitives earn their keep

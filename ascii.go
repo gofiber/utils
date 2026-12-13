@@ -101,5 +101,5 @@ func IndexNonQuotable[S byteSeq](s S) int {
 // nonQuotableMask is, like swar.ZeroLanes, exact in and below its first marked
 // lane, which is all IndexNonQuotable consumes.
 func nonQuotableMask(w uint64) uint64 {
-	return controlLanes(w)&otherLanes(w, tabLanes) | swar.ZeroLanes(w^quoteLanes) | swar.ZeroLanes(w^backslashLanes)
+	return swar.MatchControlMask(w)&otherLanes(w, tabLanes) | swar.ZeroLanes(w^quoteLanes) | swar.ZeroLanes(w^backslashLanes)
 }

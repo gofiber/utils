@@ -104,6 +104,15 @@ func MatchRangeMask(w uint64, lo, hi byte) uint64 {
 	return ge &^ gt &^ w & HighBits
 }
 
+// MatchControlMask returns a word with 0x80 set in exactly the lanes of w
+// whose byte is an ASCII control character, below 0x20 or DEL (0x7F), and
+// zero elsewhere. HTAB is one of them; bytes >= 0x80 never match.
+func MatchControlMask(w uint64) uint64 {
+	b := w & LowSeven
+	// Masked lanes are <= 0x7F, so neither sum carries across lanes.
+	return (^(b + (0x80-0x20)*Ones) | (b + Ones)) &^ w & HighBits
+}
+
 // FirstLane returns the index (0..7) of the lowest-addressed set lane in mask,
 // or 8 if mask is zero. mask must contain only 0x80 lane markers.
 func FirstLane(mask uint64) int {

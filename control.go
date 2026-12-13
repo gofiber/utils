@@ -23,7 +23,7 @@ func scanControl[S byteSeq](s S, exempt byte) int {
 	for ; i <= n-16; i += 16 {
 		w := s[i : i+16]
 		w0, w1 := swar.Load8(w, 0), swar.Load8(w, 8)
-		m0, m1 := controlLanes(w0), controlLanes(w1)
+		m0, m1 := swar.MatchControlMask(w0), swar.MatchControlMask(w1)
 		if m0|m1 != 0 {
 			if m0 &= otherLanes(w0, exemptLanes); m0 != 0 {
 				return i + swar.FirstLane(m0)
@@ -35,7 +35,7 @@ func scanControl[S byteSeq](s S, exempt byte) int {
 	}
 	for ; i <= n-8; i += 8 {
 		w := swar.Load8(s, i)
-		if m := controlLanes(w); m != 0 {
+		if m := swar.MatchControlMask(w); m != 0 {
 			if m &= otherLanes(w, exemptLanes); m != 0 {
 				return i + swar.FirstLane(m)
 			}
@@ -46,7 +46,7 @@ func scanControl[S byteSeq](s S, exempt byte) int {
 	}
 	if n >= 8 {
 		w := swar.Load8(s, n-8)
-		if m := controlLanes(w); m != 0 {
+		if m := swar.MatchControlMask(w); m != 0 {
 			if m &= otherLanes(w, exemptLanes); m != 0 {
 				return n - 8 + swar.FirstLane(m)
 			}
@@ -59,12 +59,6 @@ func scanControl[S byteSeq](s S, exempt byte) int {
 		}
 	}
 	return -1
-}
-
-// controlLanes flags the lanes of w below 0x20 or DEL, exactly per lane.
-func controlLanes(w uint64) uint64 {
-	b := w & swar.LowSeven
-	return (^(b + (0x80-0x20)*swar.Ones) | (b + swar.Ones)) &^ w & swar.HighBits
 }
 
 // otherLanes flags the lanes of w that differ from lanes, exactly per lane.
