@@ -721,12 +721,12 @@ func Test_Memmem_AdversarialBounded(t *testing.T) {
 func Test_Accelerated(t *testing.T) {
 	t.Parallel()
 	// Pin the detection source: on amd64 the package must mirror the
-	// x/sys/cpu feature flag it initializes from; everywhere else the
-	// kernels do not exist and Accelerated must report false.
+	// x/sys/cpu feature flag it initializes from; arm64 always has NEON,
+	// and everywhere else the kernels do not exist.
 	if runtime.GOARCH == "amd64" {
 		require.Equal(t, cpu.X86.HasAVX2, Accelerated())
 	} else {
-		require.False(t, Accelerated())
+		require.Equal(t, runtime.GOARCH == "arm64", Accelerated())
 	}
 	t.Logf("simd.Accelerated() = %v", Accelerated())
 	// The Test workflow sets this so runners known to have AVX2 prove the

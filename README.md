@@ -148,7 +148,7 @@ Benchmark_EqualFold/default-12                                      18314365    
 
 # Search
 // amd64 note: IndexAny2/IndexAny3 dispatch to package simd for 32+ byte
-// inputs; these arm64 rows keep the portable SWAR path. For amd64 numbers
+// inputs, on arm64 for 128+ byte inputs only. For amd64 numbers
 // see the Benchmark_Memchr2/Benchmark_Memchr3 rows in the simd section
 // below (the kernels these functions dispatch to).
 Benchmark_IndexAny2/7B/swar-12                                     282163779    4.297  ns/op     0  B/op   0  allocs/op
@@ -1356,8 +1356,9 @@ it is deliberately not part of the catalog above.
 The [`simd`](simd/) package is the vector-width counterpart to `swar`: byte
 searching and validation whose scan kernels dispatch to AVX2 assembly (four
 32-byte vectors per iteration) on amd64 CPUs for inputs of `simd.MinLen`
-(32) bytes or more (`MemchrPair`: 32 bytes past its offset), and fall back
-to portable loops built on the `swar` primitives everywhere else, so it
+(32) bytes or more (`MemchrPair`: 32 bytes past its offset). On arm64,
+`Memchr2`, `Memchr3`, and `MemchrPair` dispatch to NEON assembly from the
+same length. Everything else falls back to portable loops built on the `swar` primitives, so it
 builds and behaves identically on every platform.
 `simd.Accelerated()` reports which mode is active. CPU capability detection
 uses [`golang.org/x/sys/cpu`](https://pkg.go.dev/golang.org/x/sys/cpu),
@@ -1402,7 +1403,11 @@ package operates on `[]byte` only; the generic top-level helpers `IsASCII`,
 `IndexAny2`, and `IndexAny3` dispatch into it automatically for inputs of
 `simd.MinLen`+ bytes on amd64, which is where the AVX2 kernels overtake the
 SWAR word loops (-35% to -88% ns/op at 32-512B in `benchstat -count=10`
-runs; shorter inputs keep the existing SWAR paths).
+runs; shorter inputs keep the existing SWAR paths). On arm64, `IndexAny2`
+and `IndexAny3` dispatch from 128 bytes: the NEON kernels are faster from 32
+bytes on when nothing matches, but a match near the start, as in a walk over
+the elements of a header list, costs them about 2 ns more than the word
+loop. `IsASCII` keeps its word loop there.
 
 The kernels are adapted from the [coregex](https://github.com/coregx/coregex)
 project's `simd` package (MIT License, Copyright (c) 2025 Andrey Kolkov and
