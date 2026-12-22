@@ -440,6 +440,18 @@ func Benchmark_ToString(b *testing.B) {
 	}
 }
 
+// Benchmark_ToString_WholeFloats measures the floats that are formatted as integers, which Benchmark_ToString does not have.
+func Benchmark_ToString_WholeFloats(b *testing.B) {
+	for _, value := range []any{42.0, 1234567.0, float32(42)} {
+		b.Run(fmt.Sprintf("%T/%v", value, value), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = ToString(value)
+			}
+		})
+	}
+}
+
 // Test_mayBeNilPointer holds the gc shortcut to nilPointerReflect; a nil map, func or chan may match.
 func Test_mayBeNilPointer(t *testing.T) {
 	t.Parallel()
@@ -815,6 +827,46 @@ func Test_ToString_FloatsAreNeverExponential(t *testing.T) {
 	require.NotEqual(t, fmt.Sprint(1e21), ToString(1e21), "fmt no longer switches to an exponent: the documented difference is gone")
 	require.Equal(t, "1000000000000000000000", ToString(1e21))
 	require.Equal(t, "0.0000001", ToString(1e-7))
+}
+
+// Test_ToString_WholeFloats covers both sides of the limits below which a whole float is formatted as an integer.
+func Test_ToString_WholeFloats(t *testing.T) {
+	t.Parallel()
+	check := func(v float64) {
+		require.Equal(t, strconv.FormatFloat(v, 'f', -1, 64), ToString(v), "float64 %v", v)
+		f32 := float32(v)
+		require.Equal(t, strconv.FormatFloat(float64(f32), 'f', -1, 32), ToString(f32), "float32 %v", f32)
+	}
+	for _, limit := range []float64{1 << 24, 1 << 53, 1 << 62, 1 << 63, 1 << 64} {
+		for _, v := range []float64{limit, math.Nextafter(limit, 0), math.Nextafter(limit, math.Inf(1)), limit - 1, limit - 0.5, limit + 2} {
+			check(v)
+			check(-v)
+		}
+	}
+	for v := 1.0; v < 1e19; v *= 7 {
+		check(v)
+		check(-v)
+		check(v + 0.5)
+	}
+	require.Equal(t, "-0", ToString(math.Copysign(0, -1)))
+	require.Equal(t, "-0", ToString(float32(math.Copysign(0, -1))))
+}
+
+func Test_ToString_TimeMatchesDateTimeLayout(t *testing.T) {
+	t.Parallel()
+	zones := []*time.Location{time.UTC, time.FixedZone("", 5*3600+1800), time.FixedZone("", -11*3600-59*60-30), time.FixedZone("", 30*3600)}
+	for _, year := range []int{-10000, -999, -1, 0, 1, 99, 999, 1970, 2024, 9999, 10000, 123456} {
+		for _, zone := range zones {
+			for _, v := range []time.Time{
+				time.Date(year, time.January, 1, 0, 0, 0, 0, zone),
+				time.Date(year, time.February, 29, 13, 4, 5, 999999999, zone),
+				time.Date(year, time.December, 31, 23, 59, 59, 1, zone),
+			} {
+				require.Equal(t, v.Format("2006-01-02 15:04:05"), ToString(v))
+			}
+		}
+	}
+	require.Equal(t, "0001-01-01 00:00:00", ToString(time.Time{}))
 }
 
 func Test_ToString_Differences(t *testing.T) {
