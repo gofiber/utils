@@ -6,6 +6,7 @@ package utils
 
 import (
 	"fmt"
+	"math"
 	"math/bits"
 	"reflect"
 	"strconv"
@@ -119,14 +120,14 @@ func ToString(arg any, timeFormat ...string) string {
 	case bool:
 		return strconv.FormatBool(v)
 	case float32:
-		return strconv.FormatFloat(float64(v), 'f', -1, 32)
+		return formatFloat(float64(v), 32)
 	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		return formatFloat(v, 64)
 	case time.Time:
 		if len(timeFormat) > 0 {
 			return v.Format(timeFormat[0])
 		}
-		return v.Format("2006-01-02 15:04:05")
+		return formatDateTime(v)
 	case reflect.Value:
 		if !v.IsValid() || !v.CanInterface() {
 			return ""
@@ -165,7 +166,7 @@ func ToString(arg any, timeFormat ...string) string {
 		return "0"
 	case *float64:
 		if v != nil {
-			return strconv.FormatFloat(*v, 'f', -1, 64)
+			return formatFloat(*v, 64)
 		}
 		return "0"
 	case *bool:
@@ -212,6 +213,32 @@ func ToString(arg any, timeFormat ...string) string {
 	default:
 		return toStringReflect(arg, timeFormat)
 	}
+}
+
+// formatFloat is strconv.FormatFloat(v, 'f', -1, bitSize). A whole number below the limit, up to
+// which the float type holds every integer, is its own shortest form.
+func formatFloat(v float64, bitSize int) string {
+	limit := float64(1 << 53)
+	if bitSize == 32 {
+		limit = 1 << 24
+	}
+	if v > -limit && v < limit {
+		if i := int64(v); float64(i) == v && (i != 0 || !math.Signbit(v)) {
+			return FormatInt(i)
+		}
+	}
+	return strconv.FormatFloat(v, 'f', -1, bitSize)
+}
+
+// formatDateTime is t.Format(time.DateTime) by way of RFC 3339, for which time has a fast path.
+func formatDateTime(t time.Time) string {
+	var buf [len(time.RFC3339) + 8]byte
+	b := t.AppendFormat(buf[:0], time.RFC3339)
+	if b[4] != '-' { // a year outside 0..9999
+		return t.Format(time.DateTime)
+	}
+	b[10] = ' '
+	return string(b[:len(time.DateTime)])
 }
 
 // toStringReflect is ToString's reflection fallback, apart so ToString's frame stays small: 336 bytes
