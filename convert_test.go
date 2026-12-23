@@ -837,7 +837,7 @@ func Test_ToString_WholeFloats(t *testing.T) {
 		f32 := float32(v)
 		require.Equal(t, strconv.FormatFloat(float64(f32), 'f', -1, 32), ToString(f32), "float32 %v", f32)
 	}
-	for _, limit := range []float64{1 << 24, 1 << 53, 1 << 62, 1 << 63, 1 << 64} {
+	for _, limit := range []float64{1 << 24, 1 << 53, 1<<54 + 4, 1 << 62, 1 << 63, 1 << 64} {
 		for _, v := range []float64{limit, math.Nextafter(limit, 0), math.Nextafter(limit, math.Inf(1)), limit - 1, limit - 0.5, limit + 2} {
 			check(v)
 			check(-v)
