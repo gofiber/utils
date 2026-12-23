@@ -732,6 +732,43 @@ func Test_ParseFloat64(t *testing.T) {
 	}
 }
 
+// Test_ParseFloat64_MatchesStrconv holds numbers on both sides of maxUncheckedFloat to strconv.
+func Test_ParseFloat64_MatchesStrconv(t *testing.T) {
+	t.Parallel()
+	check := func(in string) {
+		want, wantErr := strconv.ParseFloat(in, 64)
+		got, err := ParseFloat64(in)
+		require.Equal(t, wantErr == nil, err == nil, "input: %q", in)
+		if err == nil {
+			require.Equal(t, math.Float64bits(want), math.Float64bits(got), "input: %q", in)
+		}
+	}
+	for _, digits := range []string{"", "0", "7", "00012", "9007199254740991", "9007199254740992", "9007199254740993", "99999999999999999", "123456789012345678", "9999999999999999999", "18446744073709551616"} {
+		for point := -1; point <= len(digits); point++ {
+			number := digits
+			if point >= 0 {
+				number = digits[:point] + "." + digits[point:]
+			}
+			for _, sign := range []string{"", "-", "+", "--"} {
+				for _, exp := range []string{"", "e0", "E5", "e-7", "e+22", "e22", "e23", "e-22", "e-23", "e", "e-", "x", " ", " 5", ".", "e1.", ":", "/"} {
+					check(sign + number + exp)
+				}
+			}
+		}
+	}
+
+	r := randv2.New(randv2.NewPCG(1, 2)) //nolint:gosec // reproducible test input
+	const alphabet = "0123456789012345678901234567890123456789..-+eE"
+	buf := make([]byte, 0, 24)
+	for range 200_000 {
+		buf = buf[:0]
+		for range r.IntN(cap(buf)) {
+			buf = append(buf, alphabet[r.IntN(len(alphabet))])
+		}
+		check(string(buf))
+	}
+}
+
 func Benchmark_ParseFloat64(b *testing.B) {
 	input := "12345.6789"
 
