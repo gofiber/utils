@@ -11,7 +11,7 @@ import (
 
 // indexAnyKernel reports whether IndexAny2 and IndexAny3 hand n bytes to simd. On arm64 a match near
 // the start costs a NEON kernel 2 ns more than the word loop, which a walk over a header list pays
-// for every element, so there only inputs longer than such lists go.
+// for every element, so there only inputs longer than most such lists go.
 func indexAnyKernel(n int) bool {
 	if runtime.GOARCH == "arm64" {
 		return n >= 4*simd.MinLen

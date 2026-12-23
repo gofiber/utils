@@ -1,8 +1,6 @@
 package utils
 
 import (
-	"runtime"
-
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 	"github.com/gofiber/utils/v2/simd"
 	"github.com/gofiber/utils/v2/swar"
@@ -20,8 +18,7 @@ const (
 // It mirrors simd.isASCIIGeneric; retune both together.
 func IsASCII[S byteSeq](s S) bool {
 	n := len(s)
-	// arm64 has no kernel for this scan, only a call around the same word loop.
-	if runtime.GOARCH == "amd64" && n >= simd.MinLen && simd.Accelerated() {
+	if n >= simd.MinLen && simd.Accelerated() {
 		return simd.IsASCII(unsafeconv.Bytes(s))
 	}
 	if n >= 8 && n < 16 {

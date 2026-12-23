@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +51,8 @@ func Test_PortableTier(t *testing.T) {
 	if isPortableTierChild() {
 		t.Skip("this is the portable-tier run")
 	}
-	if runtime.GOARCH != "amd64" || !simd.Accelerated() {
-		t.Skip("the AVX2 tier is not in use here, and no other tier can be switched off")
+	if !simd.Accelerated() {
+		t.Skip("the AVX2 tier is not in use here, so every test already runs the portable tier")
 	}
 
 	exe, err := os.Executable()

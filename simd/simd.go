@@ -24,7 +24,7 @@
 // shorter haystacks or without AVX2.
 // MemchrInTable/MemchrNotInTable are plain scalar loops on every
 // architecture, since an arbitrary 256-entry membership test has no cheap
-// vector form. Accelerated reports whether assembly kernels are active.
+// vector form. Accelerated reports whether the AVX2 tier is active.
 // Single-byte search is deliberately absent: bytes.IndexByte is already
 // vector-accelerated by the Go runtime on all major architectures.
 //
@@ -37,10 +37,6 @@
 // MIT License. See the LICENSE file in this directory for the full text.
 package simd
 
-import (
-	"runtime"
-)
-
 // MinLen is the input length from which the assembly kernels engage:
 // they consume whole 32-byte vectors, and below one vector their setup cost
 // outweighs the win, so shorter inputs take the SWAR fallbacks. Callers
@@ -49,10 +45,9 @@ import (
 // hard-coding 32, so a retune here propagates everywhere.
 const MinLen = 32
 
-// Accelerated reports whether assembly kernels are in use on this CPU: all of
-// them with AVX2 on amd64, those of Memchr2, Memchr3, and MemchrPair on arm64,
-// where NEON is always present. When false, all functions use portable fallback
-// implementations.
+// Accelerated reports whether the AVX2 assembly kernels are in use on this
+// CPU. When false, all functions use portable fallback implementations, except
+// for the NEON kernels of Memchr2, Memchr3, and MemchrPair on arm64.
 func Accelerated() bool {
-	return hasAVX2 || runtime.GOARCH == "arm64"
+	return hasAVX2
 }

@@ -10,7 +10,7 @@ import (
 )
 
 // guardedTail returns a slice of n bytes whose final byte is the last
-// readable byte before an unmapped page, plus a cleanup function. Reading
+// readable byte before an unmapped page. Reading
 // even one byte past the end faults.
 func guardedTail(t *testing.T, n int) []byte {
 	t.Helper()
