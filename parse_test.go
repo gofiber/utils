@@ -732,7 +732,7 @@ func Test_ParseFloat64(t *testing.T) {
 	}
 }
 
-// Test_ParseFloat64_MatchesStrconv holds the short path and the general one, on both sides of maxShortFloat, to strconv.
+// Test_ParseFloat64_MatchesStrconv holds numbers on both sides of maxUncheckedFloat to strconv.
 func Test_ParseFloat64_MatchesStrconv(t *testing.T) {
 	t.Parallel()
 	check := func(in string) {
@@ -743,14 +743,14 @@ func Test_ParseFloat64_MatchesStrconv(t *testing.T) {
 			require.Equal(t, math.Float64bits(want), math.Float64bits(got), "input: %q", in)
 		}
 	}
-	for _, digits := range []string{"", "0", "7", "00012", "9007199254740991", "9007199254740992", "9007199254740993", "99999999999999999", "123456789012345678"} {
+	for _, digits := range []string{"", "0", "7", "00012", "9007199254740991", "9007199254740992", "9007199254740993", "99999999999999999", "123456789012345678", "9999999999999999999", "18446744073709551616"} {
 		for point := -1; point <= len(digits); point++ {
 			number := digits
 			if point >= 0 {
 				number = digits[:point] + "." + digits[point:]
 			}
 			for _, sign := range []string{"", "-", "+", "--"} {
-				for _, exp := range []string{"", "e0", "E5", "e-7", "e+22", "e22", "e23", "e-22", "e-23", "e", "e-", "x", " ", ".", "e1.", ":", "/"} {
+				for _, exp := range []string{"", "e0", "E5", "e-7", "e+22", "e22", "e23", "e-22", "e-23", "e", "e-", "x", " ", " 5", ".", "e1.", ":", "/"} {
 					check(sign + number + exp)
 				}
 			}

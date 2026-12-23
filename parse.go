@@ -652,6 +652,9 @@ func parseExp[S byteSeq](s S, i int) (int64, bool) {
 	return sign * exp, true
 }
 
+// maxUncheckedFloat is the number of leading bytes whose digits cannot overflow a uint64 mantissa.
+const maxUncheckedFloat = 19
+
 func parseFloat[S byteSeq](fn string, bitSize int, s S) (float64, error) {
 	if len(s) == 0 {
 		return 0, &strconv.NumError{Func: fn, Num: "", Err: strconv.ErrSyntax}
@@ -676,6 +679,15 @@ func parseFloat[S byteSeq](fn string, bitSize int, s S) (float64, error) {
 	var exp10 int
 	digits := 0
 	truncated := false
+	unchecked := min(len(s), maxUncheckedFloat)
+	for ; i < unchecked; i++ {
+		c := s[i] - '0'
+		if c > 9 {
+			break
+		}
+		mantissa = mantissa*10 + uint64(c)
+		digits++
+	}
 	for i < len(s) {
 		c := s[i] - '0'
 		if c > 9 {
@@ -693,6 +705,15 @@ func parseFloat[S byteSeq](fn string, bitSize int, s S) (float64, error) {
 
 	if i < len(s) && s[i] == '.' {
 		i++
+		for ; i < unchecked; i++ {
+			c := s[i] - '0'
+			if c > 9 {
+				break
+			}
+			mantissa = mantissa*10 + uint64(c)
+			exp10--
+			digits++
+		}
 		for i < len(s) {
 			c := s[i] - '0'
 			if c > 9 {
@@ -919,73 +940,7 @@ func roundBits(u uint64, n int) float64 {
 // ParseFloat64 is strconv.ParseFloat for decimal input only; on overflow it returns 0 and an error,
 // not ±Inf. With over 800 digits before the point it rounds correctly where strconv does not.
 func ParseFloat64[S byteSeq](s S) (float64, error) {
-	if len(s) <= maxShortFloat {
-		if f, ok := parseShortFloat(s); ok {
-			return f, nil
-		}
-	}
 	return parseFloat[S]("ParseFloat64", 64, s)
-}
-
-// maxShortFloat is 16 digits and a point: longer inputs mostly exceed an exact mantissa.
-const maxShortFloat = 17
-
-// parseShortFloat is parseFloat for at most maxShortFloat bytes, whose digits cannot overflow the
-// mantissa and so go without a test of each. It leaves errors and inexact results to parseFloat.
-func parseShortFloat[S byteSeq](s S) (float64, bool) {
-	n := len(s)
-	if n == 0 {
-		return 0, false
-	}
-	i := 0
-	neg := s[0] == '-'
-	if neg || s[0] == '+' {
-		i = 1
-	}
-	var mantissa uint64
-	start := i
-	for ; i < n; i++ {
-		c := s[i] - '0'
-		if c > 9 {
-			break
-		}
-		mantissa = mantissa*10 + uint64(c)
-	}
-	digits, exp := i-start, int64(0)
-	if i < n && s[i] == '.' {
-		i++
-		start = i
-		for ; i < n; i++ {
-			c := s[i] - '0'
-			if c > 9 {
-				break
-			}
-			mantissa = mantissa*10 + uint64(c)
-		}
-		digits += i - start
-		exp = int64(start - i)
-	}
-	if digits == 0 {
-		return 0, false
-	}
-	if i < n {
-		if s[i]|0x20 != 'e' {
-			return 0, false
-		}
-		e, ok := parseExp(s, i+1)
-		if !ok {
-			return 0, false
-		}
-		exp += e
-	}
-	if !exactFloat64(mantissa, exp) {
-		return 0, false
-	}
-	f := scale64(mantissa, exp)
-	if neg {
-		f = -f
-	}
-	return f, true
 }
 
 // ParseFloat32 is ParseFloat64 for float32, rounded once from the decimal.
