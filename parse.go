@@ -652,6 +652,9 @@ func parseExp[S byteSeq](s S, i int) (int64, bool) {
 	return sign * exp, true
 }
 
+// maxUncheckedFloat is the number of leading bytes whose digits cannot overflow a uint64 mantissa.
+const maxUncheckedFloat = 19
+
 func parseFloat[S byteSeq](fn string, bitSize int, s S) (float64, error) {
 	if len(s) == 0 {
 		return 0, &strconv.NumError{Func: fn, Num: "", Err: strconv.ErrSyntax}
@@ -676,6 +679,15 @@ func parseFloat[S byteSeq](fn string, bitSize int, s S) (float64, error) {
 	var exp10 int
 	digits := 0
 	truncated := false
+	unchecked := min(len(s), maxUncheckedFloat)
+	for ; i < unchecked; i++ {
+		c := s[i] - '0'
+		if c > 9 {
+			break
+		}
+		mantissa = mantissa*10 + uint64(c)
+		digits++
+	}
 	for i < len(s) {
 		c := s[i] - '0'
 		if c > 9 {
@@ -693,6 +705,15 @@ func parseFloat[S byteSeq](fn string, bitSize int, s S) (float64, error) {
 
 	if i < len(s) && s[i] == '.' {
 		i++
+		for ; i < unchecked; i++ {
+			c := s[i] - '0'
+			if c > 9 {
+				break
+			}
+			mantissa = mantissa*10 + uint64(c)
+			exp10--
+			digits++
+		}
 		for i < len(s) {
 			c := s[i] - '0'
 			if c > 9 {
