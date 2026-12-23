@@ -1,11 +1,23 @@
 package utils
 
 import (
+	"runtime"
+
 	"github.com/gofiber/utils/v2/internal/caseconv"
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 	"github.com/gofiber/utils/v2/simd"
 	"github.com/gofiber/utils/v2/swar"
 )
+
+// indexAnyKernel reports whether IndexAny2 and IndexAny3 hand n bytes to simd. On arm64 a match near
+// the start costs a NEON kernel 2 ns more than the word loop, which a walk over a header list pays
+// for every element, so there only inputs longer than most such lists go.
+func indexAnyKernel(n int) bool {
+	if runtime.GOARCH == "arm64" {
+		return n >= 4*simd.MinLen
+	}
+	return n >= simd.MinLen && simd.Accelerated()
+}
 
 // IndexAny2/IndexAny3 finish with an overlapping word at n-8; already-scanned
 // lanes never match, so the first set lane lies in the new bytes.
@@ -13,7 +25,7 @@ import (
 // IndexAny2 returns the index of the first occurrence in s of a or b, or -1.
 func IndexAny2[S byteSeq](s S, a, b byte) int {
 	n := len(s)
-	if n >= simd.MinLen && simd.Accelerated() {
+	if indexAnyKernel(n) {
 		return simd.Memchr2(unsafeconv.Bytes(s), a, b)
 	}
 	if n >= 8 {
@@ -59,7 +71,7 @@ func IndexAny2[S byteSeq](s S, a, b byte) int {
 // IndexAny3 returns the index of the first occurrence in s of a, b, or c, or -1.
 func IndexAny3[S byteSeq](s S, a, b, c byte) int {
 	n := len(s)
-	if n >= simd.MinLen && simd.Accelerated() {
+	if indexAnyKernel(n) {
 		return simd.Memchr3(unsafeconv.Bytes(s), a, b, c)
 	}
 	if n >= 8 {

@@ -148,39 +148,39 @@ Benchmark_EqualFold/default-4                                      11048042    1
 
 # Search
 // amd64 note: IndexAny2/IndexAny3 dispatch to package simd for 32+ byte
-// inputs; these arm64 rows keep the portable SWAR path. For amd64 numbers
+// inputs, on arm64 for 128+ byte inputs only. For amd64 numbers
 // see the Benchmark_Memchr2/Benchmark_Memchr3 rows in the simd section
 // below (the kernels these functions dispatch to).
-Benchmark_IndexAny2/7B/swar-4                                     159044134    7.544  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/7B/scalar-4                                   185950843    6.441  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/7B/stdlib-indexany-4                           33544364    35.75  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/8B/swar-4                                     189554978    6.333  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/8B/scalar-4                                   165209229    7.262  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/8B/stdlib-indexany-4                           29585138    40.59  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/16B/swar-4                                    190991750    6.248  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/16B/scalar-4                                   85666568    13.98  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/16B/stdlib-indexany-4                          59189014    20.27  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/32B/swar-4                                    158720749    7.559  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/32B/scalar-4                                   43729430    27.41  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/32B/stdlib-indexany-4                          38189227    31.56  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/64B/swar-4                                     97661590    12.31  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/64B/scalar-4                                   22019526    54.37  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/64B/stdlib-indexany-4                          20599753    58.18  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/512B/swar-4                                    15050504    79.87  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/512B/scalar-4                                   2785557    430.9  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny2/512B/stdlib-indexany-4                          2723242    440.9  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/7B/swar-4                                     130156443    9.217  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/7B/scalar-4                                   147904470    8.112  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/8B/swar-4                                     194902951    6.163  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/8B/scalar-4                                   129044946    9.279  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/16B/swar-4                                    189427981    6.338  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/16B/scalar-4                                   65639118    18.19  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/32B/swar-4                                    126094510    9.516  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/32B/scalar-4                                   33266172    36.07  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/64B/swar-4                                     74946375    15.97  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/64B/scalar-4                                   16684987    71.92  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/512B/swar-4                                    11223634    107.3  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexAny3/512B/scalar-4                                   2091375    573.2  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/7B/swar-4                                     153202768    7.833  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/7B/scalar-4                                   178574558    6.717  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/7B/stdlib-indexany-4                           33484603    35.87  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/8B/swar-4                                     252369302    4.759  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/8B/scalar-4                                   163239073    7.328  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/8B/stdlib-indexany-4                           29550326    40.66  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/16B/swar-4                                    225528193    5.321  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/16B/scalar-4                                   85536094    13.99  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/16B/stdlib-indexany-4                          59191928    20.27  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/32B/swar-4                                    154502120    7.743  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/32B/scalar-4                                   43677360    27.50  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/32B/stdlib-indexany-4                          37717669    31.82  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/64B/swar-4                                     96368373    12.46  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/64B/scalar-4                                   22091972    54.30  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/64B/stdlib-indexany-4                          20604171    58.28  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/512B/swar-4                                    38514093    31.20  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/512B/scalar-4                                   2783113    430.7  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny2/512B/stdlib-indexany-4                          2731904    439.2  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/7B/swar-4                                     126272046    9.503  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/7B/scalar-4                                   147063475    8.144  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/8B/swar-4                                     237002200    5.063  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/8B/scalar-4                                   129908071    9.236  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/16B/swar-4                                    186149013    6.447  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/16B/scalar-4                                   65937888    18.23  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/32B/swar-4                                    124022455    9.676  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/32B/scalar-4                                   33106344    36.25  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/64B/swar-4                                     74355453    16.18  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/64B/scalar-4                                   16675978    71.97  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/512B/swar-4                                    30697742    39.06  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexAny3/512B/scalar-4                                   2093098    573.2  ns/op     0  B/op   0  allocs/op
 Benchmark_IndexFold/miss-8B/swar-4                                186777566    6.429  ns/op     0  B/op   0  allocs/op
 Benchmark_IndexFold/miss-8B/scalar-4                              254599393    4.745  ns/op     0  B/op   0  allocs/op
 Benchmark_IndexFold/miss-32B/swar-4                               100000000    10.62  ns/op     0  B/op   0  allocs/op
@@ -824,13 +824,11 @@ multiply, a shift, and usually one slot comparison, with no allocation even
 for upper-case input.
 
 These helpers were added on an amd64 machine, so like the `simd` numbers
-their benchmarks are recorded separately from the arm64 catalog above and
-join it on its next regeneration. The block also carries the current
-numbers for the paths reworked on the same machine (integer formatting
+their benchmarks are recorded separately from the arm64 catalog above. The
+block also carries the current numbers for the paths reworked on the same machine (integer formatting
 and parsing, `GetMIME`, `EqualFold`, the folded prefix and suffix tests,
 `ByteSize`, `AppendPathSegmentsEscape`, `IsIPv6`, and `ToLower` and
-`ToUpper` of the `strings` package, which its command measures too),
-whose arm64 rows above predate that work:
+`ToUpper` of the `strings` package, which its command measures too):
 
 Environment:
 goos: linux
@@ -1356,8 +1354,10 @@ it is deliberately not part of the catalog above.
 The [`simd`](simd/) package is the vector-width counterpart to `swar`: byte
 searching and validation whose scan kernels dispatch to AVX2 assembly (four
 32-byte vectors per iteration) on amd64 CPUs for inputs of `simd.MinLen`
-(32) bytes or more (`MemchrPair`: 32 bytes past its offset), and fall back
-to portable loops built on the `swar` primitives everywhere else, so it
+(32) bytes or more (`MemchrPair`: 32 bytes past its offset). On arm64,
+`Memchr2`, `Memchr3`, and `MemchrPair` dispatch to NEON assembly from the
+same length, and `Accelerated` still reports the AVX2 tier only. Everything
+else falls back to portable loops built on the `swar` primitives, so it
 builds and behaves identically on every platform.
 `simd.Accelerated()` reports which mode is active. CPU capability detection
 uses [`golang.org/x/sys/cpu`](https://pkg.go.dev/golang.org/x/sys/cpu),
@@ -1402,7 +1402,12 @@ package operates on `[]byte` only; the generic top-level helpers `IsASCII`,
 `IndexAny2`, and `IndexAny3` dispatch into it automatically for inputs of
 `simd.MinLen`+ bytes on amd64, which is where the AVX2 kernels overtake the
 SWAR word loops (-35% to -88% ns/op at 32-512B in `benchstat -count=10`
-runs; shorter inputs keep the existing SWAR paths).
+runs; shorter inputs keep the existing SWAR paths). On arm64, `IndexAny2`
+and `IndexAny3` dispatch from 128 bytes: the NEON kernels are faster from 32
+bytes on when nothing matches, but a match near the start costs them about
+2 ns more than the word loop. A walk over the elements of a header list of
+128 bytes or more pays that for each element. `IsASCII` keeps its word loop
+there.
 
 The kernels are adapted from the [coregex](https://github.com/coregx/coregex)
 project's `simd` package (MIT License, Copyright (c) 2025 Andrey Kolkov and
@@ -1504,8 +1509,7 @@ The same pinned-window rework applied to the case-conversion loops in
 and `ToUpper` build on, gives on the same machine -27% to -37% ns/op for
 the in-place `UnsafeToLower`/`UnsafeToUpper` at 39-64B, -14% to -19% for
 the scan-only path that finds nothing to convert, and -5% to -17% for the
-allocating conversions, where the allocation dominates. The arm64 catalog
-rows above were not regenerated for that change.
+allocating conversions, where the allocation dominates.
 
 `ToLower` and `ToUpper` of both packages forward to `internal/caseconv`,
 which has their body four times, for a string and for a byte slice and for

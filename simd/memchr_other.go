@@ -2,11 +2,11 @@
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
 
-//go:build !amd64
+//go:build !amd64 && !arm64
 
 package simd
 
-// The portable SWAR implementations are the only ones off amd64.
+// The portable SWAR implementations are the only ones off amd64 and arm64.
 
 func memchr2Impl(haystack []byte, needle1, needle2 byte) int {
 	return memchr2Generic(haystack, needle1, needle2)

@@ -6,7 +6,8 @@
 // MemchrPair, MemchrDigit, MemchrWord, MemchrNotWord, IsASCII,
 // FirstNonASCII, and CountNonASCII — dispatch to AVX2 assembly on amd64
 // CPUs (for inputs of MinLen+ bytes) and fall back to portable SWAR loops
-// built on the swar package everywhere else. The kernels consume four
+// built on the swar package everywhere else. arm64 has NEON kernels for
+// Memchr2, Memchr3, and MemchrPair only. The AVX2 kernels consume four
 // 32-byte vectors per iteration. The first-match scans and IsASCII combine
 // the per-vector masks, so a 128-byte block costs one mask extraction and
 // one branch, and the scans that report a position then re-extract the
@@ -36,7 +37,7 @@
 // MIT License. See the LICENSE file in this directory for the full text.
 package simd
 
-// MinLen is the input length from which the AVX2 kernels engage on amd64:
+// MinLen is the input length from which the assembly kernels engage:
 // they consume whole 32-byte vectors, and below one vector their setup cost
 // outweighs the win, so shorter inputs take the SWAR fallbacks. Callers
 // that route between their own word loops and this package (as the
@@ -45,7 +46,8 @@ package simd
 const MinLen = 32
 
 // Accelerated reports whether the AVX2 assembly kernels are in use on this
-// CPU. When false, all functions use portable fallback implementations.
+// CPU. When false, all functions use portable fallback implementations, except
+// for the NEON kernels of Memchr2, Memchr3, and MemchrPair on arm64.
 func Accelerated() bool {
 	return hasAVX2
 }
