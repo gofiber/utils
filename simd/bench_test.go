@@ -408,27 +408,35 @@ func Benchmark_CRC32(b *testing.B) {
 	}
 }
 
-// Benchmark_ByteSet scans for a byte outside the characters of an RFC 7235 token68, which data
-// never has.
+// Benchmark_ByteSet scans for a byte outside the characters of an RFC 9110 token, which the inputs
+// never have. Short ones change their length from one to the next, as names and tokens do: a byte
+// loop over inputs of one length gains several nanoseconds from the branch predictor.
 func Benchmark_ByteSet(b *testing.B) {
-	set := NewByteSet(func(c byte) bool { return isWordChar(c) || strings.IndexByte("-.~+/", c) >= 0 })
-	for _, n := range []int{4, 8, 12, 16, 32, 64, 512, 4096} {
-		data := benchData(n)
-		b.Run(benchName(n)+"/simd", func(b *testing.B) {
-			b.ReportAllocs()
-			for range b.N {
-				if set.IndexNot(data) != -1 {
-					b.Fatal("unexpected match")
+	set := NewByteSet(func(c byte) bool { return isWordChar(c) || strings.IndexByte("!#$%&'*+-.^`|~", c) >= 0 })
+	for _, sizes := range [][2]int{{1, 7}, {8, 15}, {16, 31}, {64, 64}, {512, 512}, {4096, 4096}} {
+		name, data := benchName(sizes[1]), benchData(sizes[1])
+		if sizes[0] < sizes[1] {
+			name = strconv.Itoa(sizes[0]) + "to" + name
+		}
+		var inputs [4096][]byte
+		for i, dice := range fill(len(inputs), 1) {
+			inputs[i] = data[:sizes[0]+int(dice)%(sizes[1]-sizes[0]+1)]
+		}
+		for _, leg := range []struct {
+			index func(p []byte) int
+			name  string
+		}{
+			{name: "simd", index: set.IndexNot},
+			{name: "scalar", index: func(p []byte) int { return MemchrNotInTable(p, &set.member) }},
+		} {
+			b.Run(name+"/"+leg.name, func(b *testing.B) {
+				b.ReportAllocs()
+				for i := range b.N {
+					if leg.index(inputs[i%len(inputs)]) != -1 {
+						b.Fatal("unexpected match")
+					}
 				}
-			}
-		})
-		b.Run(benchName(n)+"/scalar", func(b *testing.B) {
-			b.ReportAllocs()
-			for range b.N {
-				if MemchrNotInTable(data, &set.member) != -1 {
-					b.Fatal("unexpected match")
-				}
-			}
-		})
+			})
+		}
 	}
 }

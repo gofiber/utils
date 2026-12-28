@@ -1354,12 +1354,13 @@ it is deliberately not part of the catalog above.
 The [`simd`](simd/) package is the vector-width counterpart to `swar`: byte
 searching and validation whose scan kernels dispatch to AVX2 assembly (four
 32-byte vectors per iteration) on amd64 CPUs for inputs of `simd.MinLen`
-(32) bytes or more (`MemchrPair`: 32 bytes past its offset, `ByteSet`: from
-16 bytes). On arm64, `Memchr2`, `Memchr3`, `MemchrPair`, and `ByteSet`
-dispatch to NEON assembly from 32 bytes, and `Accelerated` still reports
-the AVX2 tier only. Everything
-else falls back to portable loops built on the `swar` primitives, so it
-builds and behaves identically on every platform.
+(32) bytes or more (`MemchrPair`: 32 bytes past its offset). `ByteSet` does
+from 8 bytes on, with one vector per iteration. On arm64, `Memchr2`,
+`Memchr3`, `MemchrPair`, and `ByteSet` dispatch to NEON assembly from 32
+bytes on (`MemchrPair`: again past its offset), and `Accelerated` still
+reports the AVX2 tier only. Everything else falls back to portable loops,
+most of them built on the `swar` primitives, so it builds and behaves
+identically on every platform.
 `simd.Accelerated()` reports which mode is active. CPU capability detection
 uses [`golang.org/x/sys/cpu`](https://pkg.go.dev/golang.org/x/sys/cpu),
 which also verifies OS support for saving the vector register state.
@@ -1385,9 +1386,10 @@ remaining whole vectors are extracted and population-counted; it is the
 one kernel gated on `POPCNT` in addition to AVX2.
 One tier is documented explicitly as unaccelerated:
 `MemchrInTable`/`MemchrNotInTable` are plain
-scalar loops, since a `[256]bool` is not in the form a kernel looks bytes up
-in; `ByteSet`, below, converts a set of bytes once. There is deliberately no single-needle `Memchr`:
-`bytes.IndexByte` is already vector-accelerated by the Go runtime. `Memmem`
+scalar loops, since a `[256]bool` is not in the form a kernel looks bytes
+up in. `ByteSet`, below, brings a set of bytes into that form once. There
+is deliberately no single-needle `Memchr`: `bytes.IndexByte` is already
+vector-accelerated by the Go runtime. `Memmem`
 delegates to `bytes.Index` for haystacks of up to 64 bytes, where the
 stdlib's brute-force vector kernel is level with the paired prefilter
 (`Benchmark_Memmem_Prefilter` forces the prefilter helpers at every size
@@ -1442,7 +1444,7 @@ comparison, so subtracting its rows from an older copy of it will not
 reproduce them.
 
 Two bands see no benefit and are worth stating plainly. Inputs below
-`simd.MinLen` never reach the kernels at all. Inputs of 32-127 bytes do
+`simd.MinLen` never reach these kernels at all. Inputs of 32-127 bytes do
 reach them but skip the 128-byte block loop, so they pay its setup with
 nothing to amortize it against: across that band `benchstat` reports the
 class scans clearly ahead (`MemchrNotWord` -8.6% at 32B, -18.4% at 64B;
@@ -1564,30 +1566,33 @@ a grammar allows in a token: `Index` finds the first byte in the set and
 do the same for strings.
 
 ```go
-var token68 = simd.NewByteSet(func(c byte) bool {
+// The characters of a token (RFC 9110 Section 5.6.2).
+var tokenChars = simd.NewByteSet(func(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
-		strings.IndexByte("-._~+/", c) >= 0
+		strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
 })
 
-valid := utils.IndexNotIn(token, token68) < 0
+isToken := name != "" && utils.IndexNotIn(name, tokenChars) < 0
 ```
 
-Each byte is looked up by its low four bits in a table of 16 entries, and the
-high four pick a bit of the entry. That is three shuffles for 32 bytes,
-whatever the set. Inputs under 16 bytes (32 on arm64), and CPUs without a
-kernel, take a byte at a time. Against `MemchrNotInTable`, medians of 18 runs
-over six link layouts on an Intel Xeon @ 2.10GHz:
+The low four bits of a byte select an entry in a table and the high four a
+bit in it, which takes three shuffles for 32 bytes, whatever the set. Inputs
+under 8 bytes (32 on arm64), and CPUs without a kernel, take a byte at a
+time. Against `MemchrNotInTable`, medians of 18 runs of `Benchmark_ByteSet`
+over six link layouts on an Intel Xeon @ 2.10GHz, with nothing to find:
 
 | Input | `MemchrNotInTable` | `ByteSet.IndexNot` |
 |---|---|---|
-| 4 B | 1.8 ns | 3.1 ns |
-| 16 B | 10.3 ns | 4.4 ns |
-| 64 B | 37.0 ns | 5.5 ns |
-| 512 B | 183 ns | 20.9 ns |
-| 4 KiB | 1366 ns | 145 ns |
+| 1 to 7 B | 9.1 ns | 11.2 ns |
+| 8 to 15 B | 14.6 ns | 5.8 ns |
+| 16 to 31 B | 23.5 ns | 5.8 ns |
+| 64 B | 38.4 ns | 6.9 ns |
+| 512 B | 179 ns | 22.2 ns |
+| 4 KiB | 1299 ns | 146 ns |
 
-The byte loop moves by up to 40% with the address it is linked at, the kernel
-hardly at all. `Benchmark_ByteSet` has both.
+The lengths of the first three change from one input to the next, so a byte
+loop also pays for a mispredicted end. A scan that ends within the first few
+bytes is where the byte loop wins.
 
 ### CRC-32 of any polynomial
 
@@ -1614,6 +1619,8 @@ Medians of ten runs on an Intel Xeon @ 2.10GHz:
 
 `go test ./simd -run='^$' -bench='^Benchmark_CRC32$' -count=10` reproduces
 them.
+
+### Benchmarks
 
 Because the AVX2 kernels only engage on amd64, their benchmark numbers are
 recorded separately from the arm64 catalog above:
@@ -1779,22 +1786,6 @@ Benchmark_CountNonASCII/512B/simd-4                               320404515    3
 Benchmark_CountNonASCII/512B/swar-4                                61471504    19.38  ns/op     0  B/op   0  allocs/op
 Benchmark_CountNonASCII/4096B/simd-4                               62433270    19.36  ns/op     0  B/op   0  allocs/op
 Benchmark_CountNonASCII/4096B/swar-4                                7537720    153.2  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/4B/simd-4                                       378788318    3.616  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/4B/scalar-4                                     651679690    2.195  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/8B/simd-4                                       307197912    3.854  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/8B/scalar-4                                     319971220    3.295  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/12B/simd-4                                      141455214    11.70  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/12B/scalar-4                                    235972922    4.276  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/16B/simd-4                                      257214848    4.698  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/16B/scalar-4                                    127639437    10.81  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/32B/simd-4                                      221688016    6.850  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/32B/scalar-4                                     44694888    25.47  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/64B/simd-4                                      194094693    5.776  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/64B/scalar-4                                     39679610    32.19  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/512B/simd-4                                      55764696    29.79  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/512B/scalar-4                                     4452338    261.8  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/4096B/simd-4                                      6737049    271.7  ns/op     0  B/op   0  allocs/op
-Benchmark_ByteSet/4096B/scalar-4                                     912656     1297  ns/op     0  B/op   0  allocs/op
 Benchmark_CRC32/8B/simd-4                                         228182265    5.801  ns/op     0  B/op   0  allocs/op
 Benchmark_CRC32/8B/scalar-4                                       300618942    5.896  ns/op     0  B/op   0  allocs/op
 Benchmark_CRC32/8B/default-4                                      151948935    7.857  ns/op     0  B/op   0  allocs/op

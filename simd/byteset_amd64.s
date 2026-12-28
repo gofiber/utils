@@ -76,6 +76,8 @@ found:
 	RET
 
 short:
+	CMPQ    DX, $16
+	JB      tiny
 	// The first 16 bytes and the last 16, which overlap them, as one vector. The last are loaded on
 	// their own, since QEMU 8.2 reads 32 bytes for a VINSERTI128 from memory.
 	VMOVDQU (SI), X6
@@ -93,6 +95,22 @@ short:
 done:
 	MOVQ    AX, ret+40(FP)
 	RET
+
+tiny:
+	// The same with 8 to 15 bytes, in the lower half. The upper one holds no input.
+	VMOVQ   (SI), X6
+	VPINSRQ $1, -8(R8), X6, X6
+	OUTSIDE(Y6)
+	VPMOVMSKB Y6, AX
+	XORL    BX, AX
+	ANDL    $0xFFFF, AX
+	JZ      none
+	VZEROUPPER
+	BSFL    AX, AX
+	CMPL    AX, $8
+	JB      done
+	LEAQ    -16(AX)(DX*1), AX
+	JMP     done
 
 none:
 	VZEROUPPER

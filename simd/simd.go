@@ -7,7 +7,7 @@
 // FirstNonASCII, and CountNonASCII — dispatch to AVX2 assembly on amd64
 // CPUs (for inputs of MinLen+ bytes) and fall back to portable SWAR loops
 // built on the swar package everywhere else. arm64 has NEON kernels for
-// Memchr2, Memchr3, MemchrPair, and ByteSet only. The AVX2 kernels consume four
+// Memchr2, Memchr3, MemchrPair, and ByteSet only. These AVX2 kernels consume four
 // 32-byte vectors per iteration. The first-match scans and IsASCII combine
 // the per-vector masks, so a 128-byte block costs one mask extraction and
 // one branch, and the scans that report a position then re-extract the
@@ -25,7 +25,8 @@
 // MemchrInTable/MemchrNotInTable are plain scalar loops on every
 // architecture, since a [256]bool is not in the form a kernel looks bytes up
 // in. ByteSet brings any set of bytes into that form once, and its scans then
-// have kernels: with AVX2 from 16 bytes on, with NEON from MinLen.
+// have kernels: with AVX2 from 8 bytes on, one vector per iteration, with NEON
+// from MinLen.
 // Accelerated reports whether the AVX2 tier is active.
 // Single-byte search is deliberately absent: bytes.IndexByte is already
 // vector-accelerated by the Go runtime on all major architectures.
