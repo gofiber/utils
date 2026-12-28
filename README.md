@@ -1404,12 +1404,13 @@ package operates on `[]byte` only; the generic top-level helpers `IsASCII`,
 `IndexAny2`, and `IndexAny3` dispatch into it automatically for inputs of
 `simd.MinLen`+ bytes on amd64, which is where the AVX2 kernels overtake the
 SWAR word loops (-35% to -88% ns/op at 32-512B in `benchstat -count=10`
-runs; shorter inputs keep the existing SWAR paths). On arm64, `IndexAny2`
-and `IndexAny3` dispatch from 128 bytes: the NEON kernels are faster from 32
-bytes on when nothing matches, but a match near the start costs them about
-2 ns more than the word loop. A walk over the elements of a header list of
-128 bytes or more pays that for each element. `IsASCII` keeps its word loop
-there.
+runs; shorter inputs keep the existing SWAR paths). `IndexNonQuotable`
+dispatches to the kernel of `ByteSet` from the same length on, on arm64 as
+well. `IndexAny2` and `IndexAny3` dispatch from 128 bytes there: the NEON
+kernels are faster from 32 bytes on when nothing matches, but a match near
+the start costs them about 2 ns more than the word loop. A walk over the
+elements of a header list of 128 bytes or more pays that for each element.
+`IsASCII` keeps its word loop there.
 
 The kernels are adapted from the [coregex](https://github.com/coregx/coregex)
 project's `simd` package (MIT License, Copyright (c) 2025 Andrey Kolkov and
