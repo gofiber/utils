@@ -200,8 +200,8 @@ Benchmark_IndexFold/long-miss-64B/scalar-4                         15095440    7
 
 # ASCII
 // amd64 note: IsASCII dispatches to package simd for 32+ byte inputs;
-// these arm64 rows keep the portable SWAR path. See the simd section
-// below for amd64 numbers.
+// its arm64 rows keep the portable SWAR path. IndexNonQuotable dispatches
+// for such inputs on both. See the simd section below for amd64 numbers.
 Benchmark_IsASCII/7B/swar-4                                       125376673    9.557  ns/op     0  B/op   0  allocs/op
 Benchmark_IsASCII/7B/scalar-4                                     153368817    7.825  ns/op     0  B/op   0  allocs/op
 Benchmark_IsASCII/8B/swar-4                                       249656751    4.807  ns/op     0  B/op   0  allocs/op
@@ -214,18 +214,18 @@ Benchmark_IsASCII/64B/swar-4                                      225927990    5
 Benchmark_IsASCII/64B/scalar-4                                     30249802    39.67  ns/op     0  B/op   0  allocs/op
 Benchmark_IsASCII/512B/swar-4                                      70450719    17.04  ns/op     0  B/op   0  allocs/op
 Benchmark_IsASCII/512B/scalar-4                                     4113901    291.3  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/7B/swar-4                               81082893    14.80  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/7B/swar-4                               79309897    15.10  ns/op     0  B/op   0  allocs/op
 Benchmark_IndexNonQuotable/7B/scalar-4                            100000000    11.18  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/8B/swar-4                              226071446    5.307  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/8B/scalar-4                             95259596    12.58  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/16B/swar-4                             178814889    6.711  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/16B/scalar-4                            50435840    23.78  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/32B/swar-4                             100000000    11.19  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/32B/scalar-4                            25978322    46.14  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/64B/swar-4                              60274671    19.85  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/64B/scalar-4                            13196086    90.91  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/512B/swar-4                              8489150    141.2  ns/op     0  B/op   0  allocs/op
-Benchmark_IndexNonQuotable/512B/scalar-4                            1671608    721.5  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/8B/swar-4                              214482118    5.592  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/8B/scalar-4                             94571478    12.60  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/16B/swar-4                             178479639    6.723  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/16B/scalar-4                            50284209    23.79  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/32B/swar-4                             164891023    7.279  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/32B/scalar-4                            26039012    46.11  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/64B/swar-4                             125459508    9.562  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/64B/scalar-4                            13212968    90.92  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/512B/swar-4                             23185866    51.72  ns/op     0  B/op   0  allocs/op
+Benchmark_IndexNonQuotable/512B/scalar-4                            1672436    717.5  ns/op     0  B/op   0  allocs/op
 
 # Trim
 Benchmark_TrimRight/fiber-4                                       429301152    2.797  ns/op     0  B/op   0  allocs/op
