@@ -76,9 +76,11 @@ found:
 	RET
 
 short:
-	// The first 16 bytes and the last 16, which overlap them, as one vector.
+	// The first 16 bytes and the last 16, which overlap them, as one vector. The last are loaded on
+	// their own, since QEMU 8.2 reads 32 bytes for a VINSERTI128 from memory.
 	VMOVDQU (SI), X6
-	VINSERTI128 $1, -16(R8), Y6, Y6
+	VMOVDQU -16(R8), X7
+	VINSERTI128 $1, X7, Y6, Y6
 	OUTSIDE(Y6)
 	VPMOVMSKB Y6, AX
 	XORL    BX, AX
