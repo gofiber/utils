@@ -44,6 +44,7 @@ var blockLoopKernels = map[string]any{
 	"isASCIIAVX2":       isASCIIAVX2,
 	"firstNonASCIIAVX2": firstNonASCIIAVX2,
 	"countNonASCIIAVX2": countNonASCIIAVX2,
+	"byteSetScan":       byteSetScan,
 }
 
 // fusedPairs lists the encodings of the compare (or decrement) that opens
@@ -58,6 +59,7 @@ var fusedPairs = []struct {
 }{
 	{name: "TESTL CX, CX", prefix: []byte{0x85, 0xC9}},
 	{name: "TESTL AX, AX", prefix: []byte{0x85, 0xC0}},
+	{name: "XORL BX, AX", prefix: []byte{0x31, 0xD8}}, // not fused, but its jump counts as well
 	{name: "DECQ R13", prefix: []byte{0x49, 0xFF, 0xCD}},
 	{name: "CMPQ SI, R11", prefix: []byte{0x4C, 0x39, 0xDE}, backEdge: true},
 }

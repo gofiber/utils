@@ -138,3 +138,49 @@ none:
 	MOVD $-1, R0
 	MOVD R0, ret+40(FP)
 	RET
+
+// INSIDE leaves 0xFF in the lanes of v whose byte is in the set, flipped by V22. See OUTSIDE in
+// byteset_amd64.s: VTBL gives 0 for an index past its table and VTBX keeps what is there. V16 and
+// V17 are the tables, V18 the bits, V19 0x8F and V21 0x80 in every lane.
+#define INSIDE(v) \
+	VAND   V19.B16, v.B16, V23.B16     \
+	VTBL   V23.B16, [V16.B16], V24.B16 \
+	VEOR   V21.B16, V23.B16, V23.B16   \
+	VTBX   V23.B16, [V17.B16], V24.B16 \
+	VUSHR  $4, v.B16, v.B16            \
+	VTBL   v.B16, [V18.B16], v.B16     \
+	VCMTST V24.B16, v.B16, v.B16       \
+	VEOR   V22.B16, v.B16, v.B16
+
+// func byteSetScan(p []byte, rows *[32]byte, want uint32) int
+TEXT ·byteSetScan(SB), NOSPLIT|NOFRAME, $0-48
+	MOVD  p_base+0(FP), R0
+	MOVD  p_len+8(FP), R1
+	MOVD  rows+24(FP), R2
+	MOVWU want+32(FP), R3
+	MVNW  R3, R3
+	VMOV  R3, V22.S4
+	VLD1  (R2), [V16.B16, V17.B16]
+	MOVD  $0x8040201008040201, R8
+	VMOV  R8, V18.D2
+	MOVD  $0x8F, R8
+	VMOV  R8, V19.B16
+	MOVD  $0x80, R8
+	VMOV  R8, V21.B16
+	SETUP
+
+loop:
+	VLD1 (R4), [V6.B16, V7.B16]
+	INSIDE(V6)
+	INSIDE(V7)
+	STEP(V6, V7)
+
+found:
+	INDEX(V6, V7)
+	MOVD R0, ret+40(FP)
+	RET
+
+none:
+	MOVD $-1, R0
+	MOVD R0, ret+40(FP)
+	RET

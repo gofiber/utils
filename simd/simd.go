@@ -7,7 +7,7 @@
 // FirstNonASCII, and CountNonASCII — dispatch to AVX2 assembly on amd64
 // CPUs (for inputs of MinLen+ bytes) and fall back to portable SWAR loops
 // built on the swar package everywhere else. arm64 has NEON kernels for
-// Memchr2, Memchr3, and MemchrPair only. The AVX2 kernels consume four
+// Memchr2, Memchr3, MemchrPair, and ByteSet only. The AVX2 kernels consume four
 // 32-byte vectors per iteration. The first-match scans and IsASCII combine
 // the per-vector masks, so a 128-byte block costs one mask extraction and
 // one branch, and the scans that report a position then re-extract the
@@ -23,8 +23,10 @@
 // bytes.IndexByte scan from 128 bytes — and delegates to bytes.Index for
 // shorter haystacks or without AVX2.
 // MemchrInTable/MemchrNotInTable are plain scalar loops on every
-// architecture, since an arbitrary 256-entry membership test has no cheap
-// vector form. Accelerated reports whether the AVX2 tier is active.
+// architecture, since a [256]bool is not in the form a kernel looks bytes up
+// in. ByteSet brings any set of bytes into that form once, and its scans then
+// have kernels: with AVX2 from 16 bytes on, with NEON from MinLen.
+// Accelerated reports whether the AVX2 tier is active.
 // Single-byte search is deliberately absent: bytes.IndexByte is already
 // vector-accelerated by the Go runtime on all major architectures.
 //
@@ -46,12 +48,14 @@ package simd
 // outweighs the win, so shorter inputs take the SWAR fallbacks. Callers
 // that route between their own word loops and this package (as the
 // top-level utils helpers do) should gate on this constant rather than
-// hard-coding 32, so a retune here propagates everywhere.
+// hard-coding 32, so a retune here propagates everywhere. ByteSet routes its
+// inputs itself.
 const MinLen = 32
 
 // Accelerated reports whether the AVX2 assembly kernels are in use on this
 // CPU. When false, all functions use portable fallback implementations, except
-// for the NEON kernels of Memchr2, Memchr3, and MemchrPair on arm64 and for CRC32.
+// for the NEON kernels of Memchr2, Memchr3, MemchrPair, and ByteSet on arm64 and
+// for CRC32.
 func Accelerated() bool {
 	return hasAVX2
 }

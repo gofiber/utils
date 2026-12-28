@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"hash/crc32"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -404,5 +405,30 @@ func Benchmark_CRC32(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// Benchmark_ByteSet scans for a byte outside the characters of an RFC 7235 token68, which data
+// never has.
+func Benchmark_ByteSet(b *testing.B) {
+	set := NewByteSet(func(c byte) bool { return isWordChar(c) || strings.IndexByte("-.~+/", c) >= 0 })
+	for _, n := range []int{4, 8, 12, 16, 32, 64, 512, 4096} {
+		data := benchData(n)
+		b.Run(benchName(n)+"/simd", func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				if set.IndexNot(data) != -1 {
+					b.Fatal("unexpected match")
+				}
+			}
+		})
+		b.Run(benchName(n)+"/scalar", func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				if MemchrNotInTable(data, &set.member) != -1 {
+					b.Fatal("unexpected match")
+				}
+			}
+		})
 	}
 }
