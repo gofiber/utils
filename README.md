@@ -1356,11 +1356,10 @@ searching and validation whose scan kernels dispatch to AVX2 assembly (four
 32-byte vectors per iteration) on amd64 CPUs for inputs of `simd.MinLen`
 (32) bytes or more (`MemchrPair`: 32 bytes past its offset). `ByteSet` does
 from 8 bytes on, with one vector per iteration. On arm64, `Memchr2`,
-`Memchr3`, `MemchrPair`, and `ByteSet` dispatch to NEON assembly from 32
-bytes on (`MemchrPair`: again past its offset), and `Accelerated` still
-reports the AVX2 tier only. Everything else falls back to portable loops,
-most of them built on the `swar` primitives, so it builds and behaves
-identically on every platform.
+`Memchr3`, `MemchrPair`, and `ByteSet` dispatch to NEON assembly from the
+same lengths on, and `Accelerated` still reports the AVX2 tier only.
+Everything else falls back to portable loops, most of them built on the
+`swar` primitives, so it builds and behaves identically on every platform.
 `simd.Accelerated()` reports which mode is active. CPU capability detection
 uses [`golang.org/x/sys/cpu`](https://pkg.go.dev/golang.org/x/sys/cpu),
 which also verifies OS support for saving the vector register state.
@@ -1576,10 +1575,10 @@ isToken := name != "" && utils.IndexNotIn(name, tokenChars) < 0
 ```
 
 The low four bits of a byte select an entry in a table and the high four a
-bit in it, which takes three shuffles for 32 bytes, whatever the set. Inputs
-under 8 bytes (32 on arm64), and CPUs without a kernel, take a byte at a
-time. Against `MemchrNotInTable`, medians of 18 runs of `Benchmark_ByteSet`
-over six link layouts on an Intel Xeon @ 2.10GHz, with nothing to find:
+bit in it, which takes three shuffles a vector, whatever the set. Inputs
+under 8 bytes, and CPUs without a kernel, take a byte at a time. Against
+`MemchrNotInTable`, medians of 18 runs of `Benchmark_ByteSet` over six link
+layouts on an Intel Xeon @ 2.10GHz, with nothing to find:
 
 | Input | `MemchrNotInTable` | `ByteSet.IndexNot` |
 |---|---|---|

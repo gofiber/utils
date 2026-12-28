@@ -4,6 +4,7 @@
 
 // All kernels load 32 bytes per step. The last step ends at the last byte and overlaps the one
 // before it, whose bytes did not match, so the first match in it is still the first of all.
+// byteSetScan takes 8 to 31 bytes as well, apart from its loop.
 //
 // R0 start, R4 position, R6 last position, V5 syndrome weights.
 
@@ -168,6 +169,8 @@ TEXT ·byteSetScan(SB), NOSPLIT|NOFRAME, $0-48
 	MOVD  $0x80, R8
 	VMOV  R8, V21.B16
 	SETUP
+	CMP  $32, R1
+	BLO  short
 
 loop:
 	VLD1 (R4), [V6.B16, V7.B16]
@@ -177,6 +180,42 @@ loop:
 
 found:
 	INDEX(V6, V7)
+	MOVD R0, ret+40(FP)
+	RET
+
+short:
+	// The first 16 bytes and the last 16, which overlap them. R9 is the length of the two windows.
+	MOVD $16, R9
+	CMP  $16, R1
+	BLO  tiny
+	ADD  $16, R6, R8
+	VLD1 (R0), [V6.B16]
+	VLD1 (R8), [V7.B16]
+	INSIDE(V6)
+	INSIDE(V7)
+	B    pick
+
+tiny:
+	// The same with 8 to 15 bytes, in the halves of V6.
+	MOVD  $8, R9
+	ADD   $24, R6, R8
+	FMOVD (R0), F6
+	VLD1  (R8), V6.D[1]
+	INSIDE(V6)
+	VEOR  V7.B16, V7.B16, V7.B16
+
+pick:
+	VORR  V6.B16, V7.B16, V20.B16
+	VADDP V20.D2, V20.D2, V20.D2
+	VMOV  V20.D[0], R7
+	CBZ   R7, none
+	INDEX(V6, V7)
+	CMP   R9, R0
+	BLO   done
+	SUB   R9<<1, R1, R1 // the second window ends with the input
+	ADD   R1, R0
+
+done:
 	MOVD R0, ret+40(FP)
 	RET
 
