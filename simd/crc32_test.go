@@ -12,7 +12,7 @@ import (
 func Test_CRC32(t *testing.T) {
 	t.Parallel()
 	data := fill(1<<16, 1)
-	for _, poly := range []uint32{0xD5828281, crc32.IEEE, crc32.Castagnoli, crc32.Koopman, 1, 0} {
+	for _, poly := range []uint32{0xD5828281, crc32.IEEE, crc32.Castagnoli, crc32.Koopman, 0x04C11DB7, 0} {
 		c, table := NewCRC32(poly), crc32.MakeTable(poly)
 		require.Zero(t, c.Checksum(nil))
 		for n := range 600 {
