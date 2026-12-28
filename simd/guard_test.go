@@ -29,3 +29,13 @@ func guardedTail(t *testing.T, n int) []byte {
 
 	return region[pageSize-n : pageSize : pageSize]
 }
+
+// Test_CRC32_StaysInBounds ends the input at an unmapped page, so an over-read faults.
+func Test_CRC32_StaysInBounds(t *testing.T) {
+	t.Parallel()
+	c := NewCRC32(0xD5828281)
+	for n := range 200 {
+		p := guardedTail(t, n)
+		require.Equal(t, ^c.update(^uint32(0), p), c.Checksum(p), "%d bytes", n)
+	}
+}

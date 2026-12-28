@@ -2,6 +2,7 @@ package simd
 
 import (
 	"bytes"
+	"hash/crc32"
 	"strconv"
 	"testing"
 )
@@ -375,5 +376,33 @@ func Benchmark_CountNonASCII(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Benchmark_CRC32 pairs the folding kernel with the table loop behind it and with hash/crc32, which
+// takes a polynomial of its own a byte at a time.
+func Benchmark_CRC32(b *testing.B) {
+	const poly = 0xD5828281
+	c, table := NewCRC32(poly), crc32.MakeTable(poly)
+	for _, n := range benchSizes {
+		data := benchData(n)
+		want := crc32.Checksum(data, table)
+		for _, leg := range []struct {
+			sum  func(p []byte) uint32
+			name string
+		}{
+			{name: "simd", sum: c.Checksum},
+			{name: "scalar", sum: func(p []byte) uint32 { return ^c.update(^uint32(0), p) }},
+			{name: "default", sum: func(p []byte) uint32 { return crc32.Checksum(p, table) }},
+		} {
+			b.Run(benchName(n)+"/"+leg.name, func(b *testing.B) {
+				b.ReportAllocs()
+				for range b.N {
+					if leg.sum(data) != want {
+						b.Fatal("wrong checksum")
+					}
+				}
+			})
+		}
 	}
 }

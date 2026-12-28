@@ -2,6 +2,7 @@ package simd
 
 import (
 	"bytes"
+	"hash/crc32"
 	"testing"
 )
 
@@ -178,6 +179,16 @@ func FuzzMemchrClass(f *testing.F) {
 		}
 		if got := memchrDigitGeneric(h); got != wantDigit {
 			t.Fatalf("memchrDigitGeneric(%q) = %d, want %d", h, got, wantDigit)
+		}
+	})
+}
+
+func FuzzCRC32(f *testing.F) {
+	f.Add(uint32(0xD5828281), []byte("Hello, World!"))
+	f.Add(uint32(crc32.IEEE), bytes.Repeat([]byte{0xff}, 147))
+	f.Fuzz(func(t *testing.T, poly uint32, p []byte) {
+		if got, want := NewCRC32(poly).Checksum(p), crc32.Checksum(p, crc32.MakeTable(poly)); got != want {
+			t.Fatalf("poly %#x: Checksum(%q) = %#x, want %#x", poly, p, got, want)
 		}
 	})
 }

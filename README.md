@@ -1555,6 +1555,32 @@ once-per-call NOPs, visible as +5% on `Memchr2` at 512B and nothing at
 4KiB), and an amd64 test reads each kernel's code and fails if a later
 edit lets a pair straddle a boundary again.
 
+### CRC-32 of any polynomial
+
+`hash/crc32` is fast for the IEEE and Castagnoli polynomials and takes any
+other one a byte at a time. `simd.CRC32` returns the same values for every
+polynomial and, from 64 bytes on, folds the input with carry-less
+multiplication: `PCLMULQDQ` on amd64, `PMULL` on arm64. Shorter inputs and
+CPUs without the instruction take slicing-by-8, one table lookup a byte.
+
+```go
+var checksums = simd.NewCRC32(0xD5828281) // holds 8 KiB of tables: make it once
+
+sum := checksums.Checksum(body)
+```
+
+Medians of ten runs on an Intel Xeon @ 2.10GHz:
+
+| Input | `hash/crc32` | slicing-by-8 | `simd.CRC32` |
+|---|---|---|---|
+| 8 B | 7.9 ns | 4.0 ns | 5.2 ns |
+| 64 B | 124 ns | 21.6 ns | 11.5 ns |
+| 512 B | 1251 ns | 269 ns | 23.3 ns |
+| 4 KiB | 10241 ns | 2303 ns | 167 ns |
+
+`go test ./simd -run='^$' -bench='^Benchmark_CRC32$' -count=10` reproduces
+them.
+
 Because the AVX2 kernels only engage on amd64, their benchmark numbers are
 recorded separately from the arm64 catalog above:
 
@@ -1719,6 +1745,21 @@ Benchmark_CountNonASCII/512B/simd-4                               320404515    3
 Benchmark_CountNonASCII/512B/swar-4                                61471504    19.38  ns/op     0  B/op   0  allocs/op
 Benchmark_CountNonASCII/4096B/simd-4                               62433270    19.36  ns/op     0  B/op   0  allocs/op
 Benchmark_CountNonASCII/4096B/swar-4                                7537720    153.2  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/8B/simd-4                                         228182265    5.801  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/8B/scalar-4                                       300618942    5.896  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/8B/default-4                                      151948935    7.857  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/32B/simd-4                                        100000000    11.75  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/32B/scalar-4                                      120735922    9.921  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/32B/default-4                                      24598983    47.05  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/64B/simd-4                                         92663155    11.41  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/64B/scalar-4                                       55054473    21.67  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/64B/default-4                                       9723871    126.8  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/512B/simd-4                                        50655322    23.54  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/512B/scalar-4                                       3833908    275.5  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/512B/default-4                                       957314     1261  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/4096B/simd-4                                        7205736    168.6  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/4096B/scalar-4                                       511476     2319  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/4096B/default-4                                      116587    10290  ns/op     0  B/op   0  allocs/op
 ```
 
 <!-- skip-docs -->
