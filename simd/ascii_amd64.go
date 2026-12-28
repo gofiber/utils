@@ -9,9 +9,9 @@ package simd
 // The ASCII kernels are implemented in ascii_amd64.s. All three read the
 // same signal (a byte is non-ASCII exactly when its high bit is set, which
 // VPMOVMSKB gathers 32 at a time) and process four vectors per iteration.
-// Like the rest of the package's kernels they are self-bounding: each one
-// clamps its own vector loops and finishes short remainders itself, so
-// none of them carries a length precondition for the caller to uphold.
+// They are self-bounding: each one clamps its own vector loops and finishes
+// short remainders itself, so none of them carries a length precondition for
+// the caller to uphold.
 //
 //go:noescape
 func isASCIIAVX2(data []byte) bool

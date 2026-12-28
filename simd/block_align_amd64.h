@@ -14,7 +14,7 @@
 // decoder every iteration, which measured ~10% slower on the pair kernel
 // at 4KiB, and whether that happened used to depend on where the linker
 // placed each kernel. Which offsets keep every pair of a loop inside one
-// window depends on the loop's exact byte layout: 18 does for the six
+// window depends on the loop's exact byte layout: 18 does for the seven
 // loops that use BLOCKALIGN, 27 for the three that use BLOCKALIGN_LONG.
 // block_align_amd64_test.go checks the property against the linked test
 // binary and logs each pair's position relative to its loop head, so a

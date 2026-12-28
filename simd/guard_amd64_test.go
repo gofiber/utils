@@ -8,13 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every kernel in this package is self-bounding: it clamps its own vector
+// Every kernel called here is self-bounding: it clamps its own vector
 // loops and finishes short remainders itself, so it may be called directly
-// with any length. That is not testable with ordinary slices — Go rounds
-// allocations up to a size class, so a read past the end lands on
-// zero-filled slack and the wrong answer never materializes. These tests
-// place the last byte of the input flush against an unmapped page, turning
-// any over-read into a fault instead of a silent success.
+// with any length. A kernel that takes some lengths only, as its declaration
+// says, is tested in guard_test.go through the function that keeps to them.
+//
+// An over-read does not show with ordinary slices — Go rounds allocations
+// up to a size class, so a read past the end lands on zero-filled slack and
+// the wrong answer never materializes. These tests place the last byte of
+// the input flush against an unmapped page, turning any over-read into a
+// fault instead of a silent success.
 //
 // countNonASCIIAVX2 is the reason this file exists: it is the one kernel
 // whose result depends on the trailing bytes, so it cannot use the

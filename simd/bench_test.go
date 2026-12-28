@@ -2,7 +2,9 @@ package simd
 
 import (
 	"bytes"
+	"hash/crc32"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -375,5 +377,66 @@ func Benchmark_CountNonASCII(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Benchmark_CRC32 pairs the folding kernel with the table loop behind it and with hash/crc32, which
+// takes a polynomial of its own a byte at a time.
+func Benchmark_CRC32(b *testing.B) {
+	const poly = 0xD5828281
+	c, table := NewCRC32(poly), crc32.MakeTable(poly)
+	for _, n := range benchSizes {
+		data := benchData(n)
+		want := crc32.Checksum(data, table)
+		for _, leg := range []struct {
+			sum  func(p []byte) uint32
+			name string
+		}{
+			{name: "simd", sum: c.Checksum},
+			{name: "scalar", sum: func(p []byte) uint32 { return ^c.update(^uint32(0), p) }},
+			{name: "default", sum: func(p []byte) uint32 { return crc32.Checksum(p, table) }},
+		} {
+			b.Run(benchName(n)+"/"+leg.name, func(b *testing.B) {
+				b.ReportAllocs()
+				for range b.N {
+					if leg.sum(data) != want {
+						b.Fatal("wrong checksum")
+					}
+				}
+			})
+		}
+	}
+}
+
+// Benchmark_ByteSet scans for a byte outside the characters of an RFC 9110 token, which the inputs
+// never have. Short ones change their length from one to the next, as names and tokens do: a byte
+// loop over inputs of one length gains several nanoseconds from the branch predictor.
+func Benchmark_ByteSet(b *testing.B) {
+	set := NewByteSet(func(c byte) bool { return isWordChar(c) || strings.IndexByte("!#$%&'*+-.^`|~", c) >= 0 })
+	for _, sizes := range [][2]int{{1, 7}, {8, 15}, {16, 31}, {64, 64}, {512, 512}, {4096, 4096}} {
+		name, data := benchName(sizes[1]), benchData(sizes[1])
+		if sizes[0] < sizes[1] {
+			name = strconv.Itoa(sizes[0]) + "to" + name
+		}
+		var inputs [4096][]byte
+		for i, dice := range fill(len(inputs), 1) {
+			inputs[i] = data[:sizes[0]+int(dice)%(sizes[1]-sizes[0]+1)]
+		}
+		for _, leg := range []struct {
+			index func(p []byte) int
+			name  string
+		}{
+			{name: "simd", index: set.IndexNot},
+			{name: "scalar", index: func(p []byte) int { return MemchrNotInTable(p, &set.member) }},
+		} {
+			b.Run(name+"/"+leg.name, func(b *testing.B) {
+				b.ReportAllocs()
+				for i := range b.N {
+					if leg.index(inputs[i%len(inputs)]) != -1 {
+						b.Fatal("unexpected match")
+					}
+				}
+			})
+		}
 	}
 }

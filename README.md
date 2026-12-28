@@ -1354,11 +1354,12 @@ it is deliberately not part of the catalog above.
 The [`simd`](simd/) package is the vector-width counterpart to `swar`: byte
 searching and validation whose scan kernels dispatch to AVX2 assembly (four
 32-byte vectors per iteration) on amd64 CPUs for inputs of `simd.MinLen`
-(32) bytes or more (`MemchrPair`: 32 bytes past its offset). On arm64,
-`Memchr2`, `Memchr3`, and `MemchrPair` dispatch to NEON assembly from the
-same length, and `Accelerated` still reports the AVX2 tier only. Everything
-else falls back to portable loops built on the `swar` primitives, so it
-builds and behaves identically on every platform.
+(32) bytes or more (`MemchrPair`: 32 bytes past its offset). `ByteSet` does
+from 8 bytes on, with one vector per iteration. On arm64, `Memchr2`,
+`Memchr3`, `MemchrPair`, and `ByteSet` dispatch to NEON assembly from the
+same lengths on, and `Accelerated` still reports the AVX2 tier only.
+Everything else falls back to portable loops, most of them built on the
+`swar` primitives, so it builds and behaves identically on every platform.
 `simd.Accelerated()` reports which mode is active. CPU capability detection
 uses [`golang.org/x/sys/cpu`](https://pkg.go.dev/golang.org/x/sys/cpu),
 which also verifies OS support for saving the vector register state.
@@ -1384,9 +1385,10 @@ remaining whole vectors are extracted and population-counted; it is the
 one kernel gated on `POPCNT` in addition to AVX2.
 One tier is documented explicitly as unaccelerated:
 `MemchrInTable`/`MemchrNotInTable` are plain
-scalar loops, since an arbitrary 256-entry membership test has no cheap
-vector form. There is deliberately no single-needle `Memchr`:
-`bytes.IndexByte` is already vector-accelerated by the Go runtime. `Memmem`
+scalar loops, since a `[256]bool` is not in the form a kernel looks bytes
+up in. `ByteSet`, below, brings a set of bytes into that form once. There
+is deliberately no single-needle `Memchr`: `bytes.IndexByte` is already
+vector-accelerated by the Go runtime. `Memmem`
 delegates to `bytes.Index` for haystacks of up to 64 bytes, where the
 stdlib's brute-force vector kernel is level with the paired prefilter
 (`Benchmark_Memmem_Prefilter` forces the prefilter helpers at every size
@@ -1441,7 +1443,7 @@ comparison, so subtracting its rows from an older copy of it will not
 reproduce them.
 
 Two bands see no benefit and are worth stating plainly. Inputs below
-`simd.MinLen` never reach the kernels at all. Inputs of 32-127 bytes do
+`simd.MinLen` never reach these kernels at all. Inputs of 32-127 bytes do
 reach them but skip the 128-byte block loop, so they pay its setup with
 nothing to amortize it against: across that band `benchstat` reports the
 class scans clearly ahead (`MemchrNotWord` -8.6% at 32B, -18.4% at 64B;
@@ -1555,6 +1557,70 @@ once-per-call NOPs, visible as +5% on `Memchr2` at 512B and nothing at
 4KiB), and an amd64 test reads each kernel's code and fails if a later
 edit lets a pair straddle a boundary again.
 
+### Sets of bytes
+
+`simd.ByteSet` scans for any set of byte values, such as the characters that
+a grammar allows in a token: `Index` finds the first byte in the set and
+`IndexNot` the first one outside it. `utils.IndexIn` and `utils.IndexNotIn`
+do the same for strings.
+
+```go
+// The characters of a token (RFC 9110 Section 5.6.2).
+var tokenChars = simd.NewByteSet(func(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+		strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+})
+
+isToken := name != "" && utils.IndexNotIn(name, tokenChars) < 0
+```
+
+The low four bits of a byte select an entry in a table and the high four a
+bit in it, which takes three shuffles a vector, whatever the set. Inputs
+under 8 bytes, and CPUs without a kernel, take a byte at a time. Against
+`MemchrNotInTable`, medians of 18 runs of `Benchmark_ByteSet` over six link
+layouts on an Intel Xeon @ 2.10GHz, with nothing to find:
+
+| Input | `MemchrNotInTable` | `ByteSet.IndexNot` |
+|---|---|---|
+| 1 to 7 B | 9.1 ns | 11.2 ns |
+| 8 to 15 B | 14.6 ns | 5.8 ns |
+| 16 to 31 B | 23.5 ns | 5.8 ns |
+| 64 B | 38.4 ns | 6.9 ns |
+| 512 B | 179 ns | 22.2 ns |
+| 4 KiB | 1299 ns | 146 ns |
+
+The lengths of the first three change from one input to the next, so a byte
+loop also pays for a mispredicted end. A scan that ends within the first few
+bytes is where the byte loop wins.
+
+### CRC-32 of any polynomial
+
+`hash/crc32` is fast for the IEEE and Castagnoli polynomials and takes any
+other one a byte at a time. `simd.CRC32` returns the same values for every
+polynomial and, from 64 bytes on, folds the input with carry-less
+multiplication: `PCLMULQDQ` on amd64, `PMULL` on arm64. Shorter inputs and
+CPUs without the instruction take slicing-by-8, one table lookup a byte.
+
+```go
+var checksums = simd.NewCRC32(0xD5828281) // holds 8 KiB of tables: make it once
+
+sum := checksums.Checksum(body)
+```
+
+Medians of ten runs on an Intel Xeon @ 2.10GHz:
+
+| Input | `hash/crc32` | slicing-by-8 | `simd.CRC32` |
+|---|---|---|---|
+| 8 B | 7.9 ns | 4.0 ns | 5.2 ns |
+| 64 B | 124 ns | 21.6 ns | 11.5 ns |
+| 512 B | 1251 ns | 269 ns | 23.3 ns |
+| 4 KiB | 10241 ns | 2303 ns | 167 ns |
+
+`go test ./simd -run='^$' -bench='^Benchmark_CRC32$' -count=10` reproduces
+them.
+
+### Benchmarks
+
 Because the AVX2 kernels only engage on amd64, their benchmark numbers are
 recorded separately from the arm64 catalog above:
 
@@ -1562,163 +1628,190 @@ Environment:
 goos: linux
 goarch: amd64
 pkg: github.com/gofiber/utils/v2/simd
-cpu: AMD EPYC
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
 
 ```text
 // go test ./simd/ -benchmem -run=^$ -bench=Benchmark_ -count=1
-Benchmark_Memchr2/8B/simd-4                                       421972906    2.845  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/8B/scalar-4                                     541625785    2.182  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/8B/default-4                                     73652526    16.43  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/32B/simd-4                                      502645622    2.381  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/32B/scalar-4                                    266741384    5.170  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/32B/default-4                                    68367276    17.54  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/64B/simd-4                                      428322918    2.797  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/64B/scalar-4                                    170510859    7.106  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/64B/default-4                                    38026448    29.75  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/512B/simd-4                                     264115999    4.562  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/512B/scalar-4                                    24681362    48.62  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/512B/default-4                                    4707172    230.7  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/4096B/simd-4                                     42343798    28.40  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/4096B/scalar-4                                    3072980    388.7  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr2/4096B/default-4                                    672680     1780  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/8B/simd-4                                       359018876    3.306  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/8B/scalar-4                                     438127219    2.745  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/8B/default-4                                     73335740    16.25  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/32B/simd-4                                      482197527    2.492  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/32B/scalar-4                                    195161460    6.116  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/32B/default-4                                    66688392    18.04  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/64B/simd-4                                      410106325    2.720  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/64B/scalar-4                                    100000000    10.28  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/64B/default-4                                    38368612    30.66  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/512B/simd-4                                     208917046    5.764  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/512B/scalar-4                                    17265746    69.60  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/512B/default-4                                    5094666    235.3  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/4096B/simd-4                                     29516641    40.67  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/4096B/scalar-4                                    2162571    550.7  ns/op     0  B/op   0  allocs/op
-Benchmark_Memchr3/4096B/default-4                                    670815     1791  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/8B/simd-4                                    199241541    5.781  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/8B/swar-4                                    327764403    3.837  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/8B/scalar-4                                  468180882    2.868  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/32B/simd-4                                   189680809    6.319  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/32B/swar-4                                   234220260    5.117  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/32B/scalar-4                                  87991653    13.79  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/64B/simd-4                                   336158629    3.514  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/64B/swar-4                                   139429306    8.666  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/64B/scalar-4                                  43049678    28.50  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/512B/simd-4                                  190477381    6.349  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/512B/swar-4                                   18370732    56.84  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/512B/scalar-4                                  5255851    230.0  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/4096B/simd-4                                  30551691    35.87  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/4096B/swar-4                                   2683701    445.8  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrPair/4096B/scalar-4                                  674544     1782  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/8B/simd-4                                   420347211    2.816  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/8B/scalar-4                                 722725882    1.524  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/32B/simd-4                                  549898232    2.216  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/32B/scalar-4                                360405952    3.878  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/64B/simd-4                                  453353131    2.588  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/64B/scalar-4                                224360656    5.341  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/512B/simd-4                                 290444113    4.126  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/512B/scalar-4                                31311018    38.33  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/4096B/simd-4                                 53243632    22.62  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrDigit/4096B/scalar-4                                3894054    308.1  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/8B/simd-4                                    389408115    3.088  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/8B/scalar-4                                  515590578    2.322  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/32B/simd-4                                   459548457    2.608  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/32B/scalar-4                                 197566099    6.092  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/64B/simd-4                                   423655412    2.850  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/64B/scalar-4                                 100000000    11.12  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/512B/simd-4                                  157700998    7.555  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/512B/scalar-4                                 14825266    81.10  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/4096B/simd-4                                  26144326    45.93  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrWord/4096B/scalar-4                                 1857753    647.2  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/8B/simd-4                                 381120424    3.146  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/8B/scalar-4                               484794998    2.465  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/32B/simd-4                                425353432    2.812  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/32B/scalar-4                              187869966    6.416  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/64B/simd-4                                395610663    3.051  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/64B/scalar-4                              100000000    11.60  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/512B/simd-4                               194329453    6.241  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/512B/scalar-4                              14135640    84.91  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/4096B/simd-4                               25259229    45.79  ns/op     0  B/op   0  allocs/op
-Benchmark_MemchrNotWord/4096B/scalar-4                              1758618    677.3  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/8B/simd-4                                        229773577    5.186  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/8B/default-4                                     290562782    4.216  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/32B/simd-4                                       211397990    5.645  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/32B/default-4                                    252148606    4.768  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/64B/simd-4                                       162313568    7.365  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/64B/default-4                                    184019042    6.513  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/96B/simd-4                                       135526032    8.865  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/96B/default-4                                     51272054    23.47  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/128B/simd-4                                      131943013    9.253  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/128B/default-4                                    41232835    29.16  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/192B/simd-4                                      137625208    8.745  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/192B/default-4                                    26496106    45.26  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/512B/simd-4                                      100000000    11.12  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/512B/default-4                                     9162900    131.1  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/4096B/simd-4                                      29294754    41.00  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem/4096B/default-4                                    1000000     1011  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/8B/paired-4                            188595265    6.530  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/8B/paired-stdlib-4                     289950690    4.271  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/32B/paired-4                           131613346    9.193  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/32B/paired-stdlib-4                    250296156    4.781  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/32B/single-4                           159515552    7.874  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/32B/single-stdlib-4                    230783664    4.964  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/64B/paired-4                           209547441    5.691  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/64B/paired-stdlib-4                    184656523    6.491  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/64B/single-4                            81327970    14.73  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/64B/single-stdlib-4                    100000000    11.67  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/96B/paired-4                           201721585    5.881  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/96B/paired-stdlib-4                     51489198    23.25  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/96B/single-4                            63087202    19.18  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/96B/single-stdlib-4                     68521606    17.46  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/128B/paired-4                          197646676    6.125  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/128B/paired-stdlib-4                    41360890    28.99  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/128B/single-4                           40399504    26.79  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/128B/single-stdlib-4                    50377604    23.76  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/192B/paired-4                          189504718    6.362  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/192B/paired-stdlib-4                    26531724    45.24  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/192B/single-4                           28614730    41.95  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/192B/single-stdlib-4                    30269683    39.57  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/512B/paired-4                          140827192    8.499  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/512B/paired-stdlib-4                     8986093    130.9  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/512B/single-4                            9980894    121.1  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/512B/single-stdlib-4                     9526988    127.1  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/4096B/paired-4                          27993751    38.95  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/4096B/paired-stdlib-4                    1000000     1012  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/4096B/single-4                           1000000     1010  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Prefilter/4096B/single-stdlib-4                    1000000     1007  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Adversarial/simd-4                                    1042  1142601  ns/op     0  B/op   0  allocs/op
-Benchmark_Memmem_Adversarial/default-4                                 1048  1138598  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/8B/simd-4                                       508555479    2.385  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/8B/swar-4                                       928432593    1.087  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/32B/simd-4                                      553669323    2.220  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/32B/swar-4                                      658993510    1.821  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/64B/simd-4                                      547191105    2.183  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/64B/swar-4                                      546715945    2.194  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/512B/simd-4                                     376927712    3.324  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/512B/swar-4                                     145530844    8.206  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/4096B/simd-4                                     76320340    15.83  ns/op     0  B/op   0  allocs/op
-Benchmark_IsASCII/4096B/swar-4                                     20939907    57.42  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/8B/simd-4                                 393215079    3.058  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/8B/swar-4                                 657845559    1.879  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/32B/simd-4                                500631387    2.417  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/32B/swar-4                                567479401    2.144  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/64B/simd-4                                493112355    2.416  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/64B/swar-4                                404267300    3.036  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/512B/simd-4                               352221978    3.332  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/512B/swar-4                                78561429    15.23  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/4096B/simd-4                               76464300    15.70  ns/op     0  B/op   0  allocs/op
-Benchmark_FirstNonASCII/4096B/swar-4                               10009944    123.5  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/8B/simd-4                                 386991919    3.101  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/8B/swar-4                                 623147893    1.805  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/32B/simd-4                                548554726    2.259  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/32B/swar-4                                528810480    2.288  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/64B/simd-4                                540585584    2.220  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/64B/swar-4                                365972545    3.357  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/512B/simd-4                               320404515    3.705  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/512B/swar-4                                61471504    19.38  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/4096B/simd-4                               62433270    19.36  ns/op     0  B/op   0  allocs/op
-Benchmark_CountNonASCII/4096B/swar-4                                7537720    153.2  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/8B/simd-4                                       235090512    5.348  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/8B/scalar-4                                     375918792    3.156  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/8B/default-4                                     35162572    28.71  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/32B/simd-4                                      301847659    3.971  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/32B/scalar-4                                    167911951    7.092  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/32B/default-4                                    46618014    25.72  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/64B/simd-4                                      274461100    4.445  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/64B/scalar-4                                    100000000    12.69  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/64B/default-4                                    30377964    42.85  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/512B/simd-4                                     121583472    9.987  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/512B/scalar-4                                    15688388    81.16  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/512B/default-4                                    6701437    180.8  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/4096B/simd-4                                     19418085    63.79  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/4096B/scalar-4                                    2268274    526.0  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr2/4096B/default-4                                    915014     1302  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/8B/simd-4                                       216885416    5.588  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/8B/scalar-4                                     290562381    4.096  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/8B/default-4                                     41765649    29.03  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/32B/simd-4                                      272486895    4.380  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/32B/scalar-4                                    149433213    7.899  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/32B/default-4                                    43598443    27.04  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/64B/simd-4                                      238924370    5.047  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/64B/scalar-4                                     87265123    13.36  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/64B/default-4                                    28873980    42.58  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/512B/simd-4                                      89759858    13.22  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/512B/scalar-4                                    11927365    101.6  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/512B/default-4                                    6669838    181.0  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/4096B/simd-4                                     13343889    90.53  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/4096B/scalar-4                                    1643894    724.8  ns/op     0  B/op   0  allocs/op
+Benchmark_Memchr3/4096B/default-4                                    915670     1321  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/8B/simd-4                                    157443685    7.672  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/8B/swar-4                                    267457995    5.530  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/8B/scalar-4                                  170547230    7.052  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/32B/simd-4                                   131171173    10.26  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/32B/swar-4                                   142458112    7.449  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/32B/scalar-4                                  53723138    22.85  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/64B/simd-4                                   203165258    5.876  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/64B/swar-4                                    99804624    12.17  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/64B/scalar-4                                  27424692    43.75  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/512B/simd-4                                   84995851    13.99  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/512B/swar-4                                   14526560    80.69  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/512B/scalar-4                                  3447703    350.1  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/4096B/simd-4                                  15467804    77.77  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/4096B/swar-4                                   1972975    609.2  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrPair/4096B/scalar-4                                  447801     2685  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/8B/simd-4                                   215323677    5.711  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/8B/scalar-4                                 419137502    2.571  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/32B/simd-4                                  317237684    4.045  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/32B/scalar-4                                200638900    5.899  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/64B/simd-4                                  293172882    4.129  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/64B/scalar-4                                135288340    9.162  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/512B/simd-4                                 141413923    8.511  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/512B/scalar-4                                18690861    64.49  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/4096B/simd-4                                 24031008    50.09  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrDigit/4096B/scalar-4                                2738710    437.9  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/8B/simd-4                                    212358567    5.587  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/8B/scalar-4                                  319631480    3.841  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/32B/simd-4                                   272171586    4.438  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/32B/scalar-4                                 129895140    9.560  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/64B/simd-4                                   239955206    5.030  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/64B/scalar-4                                  71609624    17.37  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/512B/simd-4                                   87634392    13.30  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/512B/scalar-4                                  9278802    128.7  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/4096B/simd-4                                  13359123    89.28  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrWord/4096B/scalar-4                                 1212919     1069  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/8B/simd-4                                 186701840    6.170  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/8B/scalar-4                               315998030    4.202  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/32B/simd-4                                253278840    4.481  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/32B/scalar-4                              141041427    8.613  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/64B/simd-4                                249861964    4.800  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/64B/scalar-4                               78097111    15.33  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/512B/simd-4                                92992387    12.73  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/512B/scalar-4                               9551590    126.4  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/4096B/simd-4                               13617282    88.36  ns/op     0  B/op   0  allocs/op
+Benchmark_MemchrNotWord/4096B/scalar-4                              1298208    951.6  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/8B/simd-4                                        155910144    7.603  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/8B/default-4                                     186822115    6.423  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/32B/simd-4                                       115758283    10.37  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/32B/default-4                                    127999606    9.579  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/64B/simd-4                                        90870264    13.31  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/64B/default-4                                     99954079    12.07  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/96B/simd-4                                        74839972    16.10  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/96B/default-4                                     36188745    33.24  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/128B/simd-4                                       71319782    16.61  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/128B/default-4                                    21774367    57.29  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/192B/simd-4                                       77462238    15.66  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/192B/default-4                                    13564821    85.27  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/512B/simd-4                                       50233492    21.66  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/512B/default-4                                     5595124    213.5  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/4096B/simd-4                                      13242771    90.05  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem/4096B/default-4                                     784119     1570  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/8B/paired-4                            122670117    9.857  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/8B/paired-stdlib-4                     161225602    6.372  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/32B/paired-4                           100000000    11.77  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/32B/paired-stdlib-4                    136305006    8.791  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/32B/single-4                           110875009    10.74  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/32B/single-stdlib-4                     82015122    14.66  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/64B/paired-4                           137256784    8.761  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/64B/paired-stdlib-4                     99491886    11.86  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/64B/single-4                            54182470    24.03  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/64B/single-stdlib-4                     29796631    39.75  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/96B/paired-4                           124374703    9.619  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/96B/paired-stdlib-4                     31690257    32.40  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/96B/single-4                            36904608    31.97  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/96B/single-stdlib-4                     51780114    23.25  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/128B/paired-4                          100000000    10.16  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/128B/paired-stdlib-4                    22278648    56.47  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/128B/single-4                           27373890    44.85  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/128B/single-stdlib-4                    36733276    31.78  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/192B/paired-4                          111067191    10.72  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/192B/paired-stdlib-4                    13574790    89.78  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/192B/single-4                           16917154    72.29  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/192B/single-stdlib-4                    14940970    79.18  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/512B/paired-4                           68318967    17.09  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/512B/paired-stdlib-4                     5599396    214.4  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/512B/single-4                            5599054    211.9  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/512B/single-stdlib-4                     6005430    199.6  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/4096B/paired-4                          14625760    82.99  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/4096B/paired-stdlib-4                     776854     1514  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/4096B/single-4                            703300     1617  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Prefilter/4096B/single-stdlib-4                     734648     1517  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Adversarial/simd-4                                     729  1648387  ns/op     0  B/op   0  allocs/op
+Benchmark_Memmem_Adversarial/default-4                                  736  1634578  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/8B/simd-4                                       544944664    2.209  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/8B/swar-4                                       855450054    1.376  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/32B/simd-4                                      376697284    3.146  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/32B/swar-4                                      542912217    2.218  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/64B/simd-4                                      348589098    3.430  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/64B/swar-4                                      424109620    2.860  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/512B/simd-4                                     232855012    5.179  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/512B/swar-4                                      82549423    14.38  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/4096B/simd-4                                     42453504    28.17  ns/op     0  B/op   0  allocs/op
+Benchmark_IsASCII/4096B/swar-4                                     15510576    75.45  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/8B/simd-4                                 410618828    3.099  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/8B/swar-4                                 524935300    2.453  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/32B/simd-4                                366024775    3.590  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/32B/swar-4                                432387414    2.768  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/64B/simd-4                                345145298    3.543  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/64B/swar-4                                187103794    6.378  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/512B/simd-4                               179820586    6.662  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/512B/swar-4                                37086333    31.89  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/4096B/simd-4                               38011008    34.64  ns/op     0  B/op   0  allocs/op
+Benchmark_FirstNonASCII/4096B/swar-4                                8064098    159.7  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/8B/simd-4                                 230611392    5.204  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/8B/swar-4                                 412821224    2.878  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/32B/simd-4                                354016407    3.274  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/32B/swar-4                                229978534    5.093  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/64B/simd-4                                323846845    3.706  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/64B/swar-4                                164137548    7.347  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/512B/simd-4                               155247860    7.675  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/512B/swar-4                                30345871    39.27  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/4096B/simd-4                               28477579    42.79  ns/op     0  B/op   0  allocs/op
+Benchmark_CountNonASCII/4096B/swar-4                                4817210    245.4  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/8B/simd-4                                         100000000    10.23  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/8B/scalar-4                                       298583680    4.560  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/8B/default-4                                      138529036    8.060  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/32B/simd-4                                        100000000    10.91  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/32B/scalar-4                                      122136960    9.869  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/32B/default-4                                      25227138    46.78  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/64B/simd-4                                        100000000    11.47  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/64B/scalar-4                                       55436438    21.61  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/64B/default-4                                       9653184    127.4  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/512B/simd-4                                        47460878    25.66  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/512B/scalar-4                                       4102714    268.2  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/512B/default-4                                       864990     1249  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/4096B/simd-4                                        7128847    166.3  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/4096B/scalar-4                                       511144     2300  ns/op     0  B/op   0  allocs/op
+Benchmark_CRC32/4096B/default-4                                      116344    10224  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/1to7B/simd-4                                    100000000    10.17  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/1to7B/scalar-4                                  143508030    8.505  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/8to15B/simd-4                                   205015575    6.148  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/8to15B/scalar-4                                  75628200    14.92  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/16to31B/simd-4                                  171771612    5.927  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/16to31B/scalar-4                                 49593920    23.28  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/64B/simd-4                                      172479990    9.101  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/64B/scalar-4                                     29362060    40.62  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/512B/simd-4                                      54137395    22.33  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/512B/scalar-4                                     6417440    182.1  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/4096B/simd-4                                      8123701    147.8  ns/op     0  B/op   0  allocs/op
+Benchmark_ByteSet/4096B/scalar-4                                     910060     1307  ns/op     0  B/op   0  allocs/op
 ```
 
 <!-- skip-docs -->

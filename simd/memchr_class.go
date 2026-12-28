@@ -25,7 +25,8 @@ func MemchrNotWord(haystack []byte) int {
 }
 
 // MemchrInTable returns the index of the first byte b of haystack with
-// table[b] true, or -1 if none matches or table is nil.
+// table[b] true, or -1 if none matches or table is nil. ByteSet does the
+// same with kernels, which pay unless the first few bytes settle most scans.
 func MemchrInTable(haystack []byte, table *[256]bool) int {
 	if table == nil {
 		return -1
@@ -39,7 +40,9 @@ func MemchrInTable(haystack []byte, table *[256]bool) int {
 }
 
 // MemchrNotInTable returns the index of the first byte b of haystack with
-// table[b] false, or -1 if every byte is in the table or table is nil.
+// table[b] false, or -1 if every byte is in the table or table is nil. ByteSet
+// does the same with kernels, which pay unless the first few bytes settle most
+// scans.
 func MemchrNotInTable(haystack []byte, table *[256]bool) int {
 	if table == nil {
 		return -1

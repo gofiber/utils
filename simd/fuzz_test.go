@@ -2,6 +2,8 @@ package simd
 
 import (
 	"bytes"
+	"hash/crc32"
+	"slices"
 	"testing"
 )
 
@@ -178,6 +180,39 @@ func FuzzMemchrClass(f *testing.F) {
 		}
 		if got := memchrDigitGeneric(h); got != wantDigit {
 			t.Fatalf("memchrDigitGeneric(%q) = %d, want %d", h, got, wantDigit)
+		}
+	})
+}
+
+func FuzzCRC32(f *testing.F) {
+	f.Add(uint32(0xD5828281), []byte("Hello, World!"))
+	f.Add(uint32(crc32.IEEE), bytes.Repeat([]byte{0xff}, 147))
+	f.Fuzz(func(t *testing.T, poly uint32, p []byte) {
+		if got, want := NewCRC32(poly).Checksum(p), crc32.Checksum(p, crc32.MakeTable(poly)); got != want {
+			t.Fatalf("poly %#x: Checksum(%q) = %#x, want %#x", poly, p, got, want)
+		}
+	})
+}
+
+func FuzzByteSet(f *testing.F) {
+	f.Add([]byte("0123456789"), []byte("2026-12-28 and some more"))
+	f.Add([]byte{0x00, 0x7f, 0x80, 0xff}, bytes.Repeat([]byte{0x80, 0x00}, 40))
+	f.Fuzz(func(t *testing.T, members, p []byte) {
+		member := func(c byte) bool { return bytes.IndexByte(members, c) >= 0 }
+		set := NewByteSet(member)
+		inside, outside := -1, -1
+		for i, c := range slices.Backward(p) {
+			if member(c) {
+				inside = i
+			} else {
+				outside = i
+			}
+		}
+		if got := set.Index(p); got != inside {
+			t.Fatalf("set %q: Index(%q) = %d, want %d", members, p, got, inside)
+		}
+		if got := set.IndexNot(p); got != outside {
+			t.Fatalf("set %q: IndexNot(%q) = %d, want %d", members, p, got, outside)
 		}
 	})
 }

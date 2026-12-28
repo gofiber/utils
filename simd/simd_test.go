@@ -736,6 +736,7 @@ func Test_Accelerated(t *testing.T) {
 	// intended implementation there.
 	if runtime.GOARCH == "amd64" && os.Getenv("GOFIBER_SIMD_REQUIRE_AVX2") == "1" {
 		require.True(t, Accelerated(), "GOFIBER_SIMD_REQUIRE_AVX2=1 but AVX2 kernels are not active")
+		require.True(t, hasCLMUL, "GOFIBER_SIMD_REQUIRE_AVX2=1 but the folding kernel of CRC32 is not active")
 	}
 }
 
