@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"runtime"
+
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 	"github.com/gofiber/utils/v2/simd"
 	"github.com/gofiber/utils/v2/swar"
@@ -11,6 +13,11 @@ const (
 	backslashLanes = uint64('\\') * swar.Ones
 	tabLanes       = uint64('\t') * swar.Ones
 )
+
+// nonQuotable holds the bytes IndexNonQuotable looks for.
+var nonQuotable = simd.NewByteSet(func(c byte) bool {
+	return c == '\\' || c == '"' || (c < 0x20 && c != '\t') || c == 0x7f
+})
 
 // Dispatch below gates on simd.MinLen, the single source of truth for the AVX2 crossover.
 
@@ -63,6 +70,9 @@ func IsASCII[S byteSeq](s S) bool {
 // bytes >= 0x80 are quotable.
 func IndexNonQuotable[S byteSeq](s S) int {
 	n := len(s)
+	if n >= simd.MinLen && (simd.Accelerated() || runtime.GOARCH == "arm64") {
+		return IndexIn(s, nonQuotable)
+	}
 	i := 0
 	for ; i <= n-16; i += 16 {
 		// Pinned window: constant-offset loads skip bounds checks (see swar.Load8).

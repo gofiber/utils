@@ -3,6 +3,7 @@ package utils
 import (
 	"bytes"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -374,6 +375,22 @@ func Test_IndexNonQuotable_Fixed(t *testing.T) {
 	require.Equal(t, 1, IndexNonQuotable("a\"\x00defgh"))
 }
 
+func Test_IndexNonQuotable(t *testing.T) {
+	t.Parallel()
+	// Every byte value at every position of clean prefixes up to 40 bytes, so each scan shape sees each byte.
+	clean := strings.Repeat("abcdefghijklmnopqrstuvwxyz0123456789", 2)
+	for n := 0; n <= 40; n++ {
+		for c := range 256 {
+			for pos := 0; pos <= n; pos++ {
+				s := string(slices.Insert([]byte(clean[:n]), pos, byte(c)))
+				if got, want := IndexNonQuotable(s), refIndexNonQuotable(s); got != want {
+					t.Fatalf("IndexNonQuotable(%q) = %d, want %d", s, got, want)
+				}
+			}
+		}
+	}
+}
+
 func Test_IsASCII_Fixed(t *testing.T) {
 	t.Parallel()
 	require.True(t, IsASCII(""))
@@ -386,7 +403,7 @@ func Test_IsASCII_Fixed(t *testing.T) {
 
 func Test_Search_NamedTypes_SIMDDispatch(t *testing.T) {
 	t.Parallel()
-	// Named types at 32+ bytes take the amd64 simd dispatch, whose zero-copy view assumes string/[]byte layouts.
+	// Named types at 32+ bytes take the simd dispatch, whose zero-copy view assumes string/[]byte layouts.
 	type headerString string
 	type headerBytes []byte
 	long := strings.Repeat("x", 40) + ","
@@ -394,6 +411,8 @@ func Test_Search_NamedTypes_SIMDDispatch(t *testing.T) {
 	require.Equal(t, 40, IndexAny2(headerBytes(long), ',', '"'))
 	require.Equal(t, 40, IndexAny3(headerString(long), ',', '"', '\\'))
 	require.Equal(t, 40, IndexAny3(headerBytes(long), ',', '"', '\\'))
+	require.Equal(t, 40, IndexNonQuotable(headerString(long[:40]+"\\")))
+	require.Equal(t, 40, IndexNonQuotable(headerBytes(long[:40]+"\\")))
 	require.True(t, IsASCII(headerString(long)))
 	require.True(t, IsASCII(headerBytes(long)))
 	require.False(t, IsASCII(headerString(long+"\xe9")))
