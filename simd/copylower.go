@@ -8,14 +8,17 @@ import (
 // first 64 bytes of src: bit i is set if src[i] == c. A router gets from one pass the path it keeps, the form it
 // matches, and the slashes both are cut at.
 //
-// dst and lower have to hold len(src) bytes. dst may overlap src if it starts at the same address or a lower one; lower
-// must not overlap either. There are kernels for amd64 and arm64, which every CPU of theirs runs, whatever the length.
+// It panics if dst or lower is shorter than src. dst may overlap src if it starts at the same address or a lower one;
+// lower must overlap neither. There are kernels for amd64 and arm64, which every CPU of theirs runs, whatever the length.
 func CopyLowerMask(dst, lower, src []byte, c byte) uint64 {
 	n := len(src)
-	if !hasCopyLowerKernel || n == 0 {
-		return copyLowerMaskGeneric(dst, lower, src, c)
+	if n == 0 {
+		return 0
 	}
 	_, _ = dst[n-1], lower[n-1] // their length, not their capacity
+	if !hasCopyLowerKernel {
+		return copyLowerMaskGeneric(dst, lower, src, c)
+	}
 	return copyLowerKernel(&dst[0], &lower[0], &src[0], n, c)
 }
 

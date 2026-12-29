@@ -50,8 +50,10 @@ func Test_CopyLowerMask(t *testing.T) {
 	}
 	require.Zero(t, CopyLowerMask(nil, nil, nil, c))
 	short, long := make([]byte, 3, 8), make([]byte, 4) // spare capacity does not count
-	require.Panics(t, func() { CopyLowerMask(short, long, long, c) })
-	require.Panics(t, func() { CopyLowerMask(long, short, long, c) })
+	require.Panics(t, func() { CopyLowerMask(short, long, []byte("path"), c) })
+	require.Panics(t, func() { CopyLowerMask(long, short, []byte("path"), c) })
+	require.Equal(t, make([]byte, 3), short, "written ahead of the panic")
+	require.Equal(t, make([]byte, 4), long, "written ahead of the panic")
 }
 
 // checkCopyLowerMask compares run with refCopyLowerMask, and looks for writes next to its outputs. With ahead, src lies
