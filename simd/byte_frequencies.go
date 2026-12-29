@@ -61,13 +61,12 @@ type RareByteInfo struct {
 	Index2 int
 }
 
-// SelectRareBytes returns the two rarest bytes of needle according to
-// ByteRank, preferring distinct byte values: whenever the needle contains
-// two distinct values, Byte2 is the rarest byte different from Byte1, so
-// duplicated occurrences of the rarest byte never crowd out a usable
-// second anchor. Memmem feeds the result to MemchrPair to build a highly
-// selective substring prefilter; it is exported so downstream code can
-// build its own prefilters the same way.
+// SelectRareBytes returns the two rarest bytes of needle according to ByteRank.
+// If the needle contains two distinct values, Byte2 is the rarest byte
+// different from Byte1, so repeats of the rarest byte never crowd out a usable
+// second anchor. Memmem feeds the result to MemchrPair as a selective substring
+// prefilter. The function is exported so that downstream code can build its own
+// prefilters the same way.
 func SelectRareBytes(needle []byte) RareByteInfo {
 	n := len(needle)
 	if n == 0 {

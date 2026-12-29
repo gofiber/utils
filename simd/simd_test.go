@@ -11,10 +11,10 @@ import (
 	"golang.org/x/sys/cpu"
 )
 
-// The tests compare every exported function AND its portable fallback
-// against plain scalar references, sweeping sizes across the dispatch
-// boundaries (sub-word, sub-vector, 32+ bytes, unaligned tails) so both the
-// AVX2 kernels and the SWAR paths are exercised on amd64.
+// The tests compare every exported function and its portable fallback with
+// plain scalar references. The sizes cross the dispatch boundaries (sub-word,
+// sub-vector, 32+ bytes, unaligned tails), so both the AVX2 kernels and the
+// SWAR paths run on amd64.
 
 // testSizes crosses every dispatch boundary: scalar (<8), SWAR words with
 // tails (8..31), one vector (32..63), several vectors plus tails, and sizes
@@ -542,10 +542,10 @@ func Test_SelectRareBytes(t *testing.T) {
 			require.LessOrEqual(t, ByteRank(info.Byte1), ByteRank(b), "needle %q", needle)
 		}
 		require.LessOrEqual(t, ByteRank(info.Byte1), ByteRank(info.Byte2))
-		// Any needle with two distinct values must yield distinct bytes,
-		// and Byte2 must be a rarest value among those distinct from
-		// Byte1 (ties allowed) — the "rarest distinct second anchor"
-		// clause of the documented contract.
+		// Any needle with two distinct values must yield distinct bytes, and
+		// Byte2 must be a rarest value among those distinct from Byte1 (ties
+		// allowed). That is the "rarest distinct second anchor" clause of the
+		// documented contract.
 		if bytes.Count(needle, needle[:1]) != len(needle) {
 			require.NotEqual(t, info.Byte1, info.Byte2, "needle %q", needle)
 		}
@@ -688,12 +688,12 @@ func Test_Memmem_InternalPaths(t *testing.T) {
 	pairsLate := bytes.Repeat([]byte("zqf"), 100)
 	copy(pairsLate[len(pairsLate)-3:], "zqe")
 	checkMemmemInternal(t, pairsLate, []byte("zqe")) // found only after fallback
-	// Nonzero anchor index (rare byte 'q' at needle position 2) with the
-	// match found only by the fallback: pins memmemFallback's translation
-	// from its bytes.Index-relative result back to haystack coordinates.
-	// (The start-anchorIdx resume point itself is defensive — no match can
-	// start inside [start-anchorIdx, start), because start-1 is an anchor
-	// and anchorIdx is the rare byte's first occurrence in the needle.)
+	// Nonzero anchor index (rare byte 'q' at needle position 2) with the match
+	// found only by the fallback. This checks that memmemFallback translates
+	// its bytes.Index-relative result back to haystack coordinates. The
+	// start-anchorIdx resume point itself is only a precaution: no match can
+	// start inside [start-anchorIdx, start), because start-1 is an anchor and
+	// anchorIdx is the rare byte's first occurrence in the needle.
 	h := bytes.Repeat([]byte{'q'}, 300)
 	for i := range 40 {
 		h[i*2] = 'e' // 'e' is common; 'q' stays the rare anchor everywhere
@@ -704,9 +704,9 @@ func Test_Memmem_InternalPaths(t *testing.T) {
 
 func Test_Memmem_AdversarialBounded(t *testing.T) {
 	t.Parallel()
-	// The O(n*m) trap from the code review: rare byte everywhere, long
-	// almost-matching needle. The miss budget must keep this exact (equal
-	// to bytes.Index) — timing is covered by Benchmark_Memmem_Adversarial.
+	// The O(n*m) trap: rare byte everywhere and a long, almost-matching needle.
+	// The miss budget must keep this exact (equal to bytes.Index).
+	// Benchmark_Memmem_Adversarial covers the timing.
 	haystack := bytes.Repeat([]byte{'z'}, 1<<16)
 	needle := append(bytes.Repeat([]byte{'z'}, 999), 'b')
 	checkMemmem(t, haystack, needle)
@@ -720,20 +720,19 @@ func Test_Memmem_AdversarialBounded(t *testing.T) {
 
 func Test_Accelerated(t *testing.T) {
 	t.Parallel()
-	// Pin the detection source: on amd64 the package must mirror the
-	// x/sys/cpu feature flag it initializes from; everywhere else the
-	// kernels do not exist and Accelerated must report false.
+	// Check the detection source. On amd64 the package must mirror the
+	// x/sys/cpu feature flag it initializes from. Everywhere else the kernels
+	// do not exist and Accelerated must report false.
 	if runtime.GOARCH == "amd64" {
 		require.Equal(t, cpu.X86.HasAVX2, Accelerated())
 	} else {
 		require.False(t, Accelerated())
 	}
 	t.Logf("simd.Accelerated() = %v", Accelerated())
-	// The Test workflow sets this so runners known to have AVX2 prove the
-	// assembly kernels are actually under test, instead of silently
-	// green-lighting a fallback-only run (QEMU, GOAMD64-baseline VMs,
-	// detection bugs). Non-amd64 builds ignore it: the fallbacks are the
-	// intended implementation there.
+	// The Test workflow sets this on runners known to have AVX2, so that a
+	// fallback-only run (QEMU, GOAMD64-baseline VMs, detection bugs) fails
+	// instead of passing silently. Non-amd64 builds ignore it, because the
+	// fallbacks are the intended implementation there.
 	if runtime.GOARCH == "amd64" && os.Getenv("GOFIBER_SIMD_REQUIRE_AVX2") == "1" {
 		require.True(t, Accelerated(), "GOFIBER_SIMD_REQUIRE_AVX2=1 but AVX2 kernels are not active")
 		require.True(t, hasCLMUL, "GOFIBER_SIMD_REQUIRE_AVX2=1 but the folding kernel of CRC32 is not active")

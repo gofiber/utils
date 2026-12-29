@@ -9,7 +9,7 @@ import (
 	"github.com/gofiber/utils/v2/internal/hugeslice"
 )
 
-// Portable scans loop on i+K <= n, which wraps on 32-bit near math.MaxInt32; MemchrPair/far wraps
+// A scan that loops on i+K <= n wraps on 32-bit near math.MaxInt32, and MemchrPair/far can wrap
 // through offset+WordLen too. Opt in with GOFIBER_TEST_HUGE_SLICES=1 (2 GiB).
 func Test_HugeSlice_Scans(t *testing.T) {
 	b := hugeslice.Get(t)

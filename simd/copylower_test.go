@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// refCopyLowerMask is what CopyLowerMask writes to lower, and returns, a byte at a time.
+// refCopyLowerMask computes, one byte at a time, what CopyLowerMask writes to lower and returns.
 func refCopyLowerMask(src []byte, c byte) (lower []byte, mask uint64) { //nolint:nonamedreturns // the pair reads better named
 	lower = bytes.Clone(src)
 	for i, b := range src {
@@ -21,8 +21,8 @@ func refCopyLowerMask(src []byte, c byte) (lower []byte, mask uint64) { //nolint
 	return lower, mask
 }
 
-// Test_CopyLowerMask covers every length around the steps of the kernels, and every byte value in each of the steps, also
-// as the one looked for.
+// Test_CopyLowerMask covers every length around the steps of the kernels, and every byte value in
+// each of the steps, also as the byte looked for.
 func Test_CopyLowerMask(t *testing.T) {
 	t.Parallel()
 	const c = '/'
@@ -56,8 +56,8 @@ func Test_CopyLowerMask(t *testing.T) {
 	require.Equal(t, make([]byte, 4), long, "written ahead of the panic")
 }
 
-// checkCopyLowerMask compares run with refCopyLowerMask, and looks for writes next to its outputs. With ahead, src lies
-// in the buffer of dst, which starts that many bytes less one ahead of it.
+// checkCopyLowerMask compares run with refCopyLowerMask and looks for writes next to its outputs.
+// If ahead is set, src lies in the buffer of dst, which starts ahead-1 bytes before it.
 func checkCopyLowerMask(t *testing.T, name string, run func(dst, lower, src []byte, c byte) uint64, src []byte, ahead int, c byte) {
 	t.Helper()
 	const margin = 20

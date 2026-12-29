@@ -24,9 +24,9 @@ func MemchrNotWord(haystack []byte) int {
 	return memchrNotWordImpl(haystack)
 }
 
-// MemchrInTable returns the index of the first byte b of haystack with
-// table[b] true, or -1 if none matches or table is nil. ByteSet does the
-// same with kernels, which pay unless the first few bytes settle most scans.
+// MemchrInTable returns the index of the first byte b of haystack with table[b]
+// true, or -1 if none matches or table is nil. ByteSet does the same with
+// kernels, which are faster unless the first few bytes settle most scans.
 func MemchrInTable(haystack []byte, table *[256]bool) int {
 	if table == nil {
 		return -1
@@ -41,8 +41,8 @@ func MemchrInTable(haystack []byte, table *[256]bool) int {
 
 // MemchrNotInTable returns the index of the first byte b of haystack with
 // table[b] false, or -1 if every byte is in the table or table is nil. ByteSet
-// does the same with kernels, which pay unless the first few bytes settle most
-// scans.
+// does the same with kernels, which are faster unless the first few bytes
+// settle most scans.
 func MemchrNotInTable(haystack []byte, table *[256]bool) int {
 	if table == nil {
 		return -1
@@ -62,10 +62,10 @@ func isWordChar(b byte) bool {
 		b == '_'
 }
 
-// wordMask flags the lanes of w holding word characters, exactly per lane;
-// bytes >= 0x80 never match. Letters share one 'a'..'z' test on a case-folded
-// copy; '_' alone folds to 0x7F besides DEL, which w<<2 drops via bit 5.
-// Biases are <= 0x50 on lanes <= 0x7F: no carries.
+// wordMask flags the lanes of w that hold word characters. Every lane is exact,
+// and bytes >= 0x80 never match. Letters share one 'a'..'z' test on a
+// case-folded copy. Only '_' and DEL fold to 0x7F, and w<<2 drops DEL via bit
+// 5. The biases are <= 0x50 on lanes <= 0x7F, so nothing carries.
 func wordMask(w uint64) uint64 {
 	b := w & swar.LowSeven
 	bf := b | 0x20*swar.Ones

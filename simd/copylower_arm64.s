@@ -2,7 +2,8 @@
 
 #include "textflag.h"
 
-// LOWER sets the case bit of the lanes of v that hold 'A' to 'Z': those that are 25 at most once 'A' is taken off.
+// LOWER sets the case bit of the lanes of v that hold 'A' to 'Z', which are those at most 25
+// after subtracting 'A'.
 #define LOWER(v) \
 	VSUB  V16.B16, v.B16, V20.B16   \
 	VUMIN V17.B16, V20.B16, V21.B16 \
@@ -10,8 +11,8 @@
 	VAND  V18.B16, V20.B16, V20.B16 \
 	VORR  V20.B16, v.B16, v.B16
 
-// HITS leaves in the lanes of e where v holds c the bit of their place among eight. Three pairwise additions gather
-// eight lanes in one.
+// HITS leaves, in each lane of e where v holds c, the bit for the lane's place among eight. Three
+// pairwise additions then gather eight lanes into one.
 #define HITS(v, e) \
 	VCMEQ V19.B16, v.B16, e.B16 \
 	VAND  V22.B16, e.B16, e.B16
@@ -113,7 +114,7 @@ qwords:
 	B     join
 
 dwords:
-	// 4 to 7 bytes, likewise by four
+	// 4 to 7 bytes, the first and the last four in one vector
 	ENDS($4)
 	MOVWU (R2), R9
 	MOVWU (R6), R10
@@ -135,7 +136,7 @@ dwords:
 	AND   $0x0F, R9
 
 join:
-	// R9 is the mask of the first window and R10 that of the last one, R5 bytes on.
+	// R9 is the mask of the first window and R10 that of the last one, which starts R5 bytes later.
 	LSL  R5, R10
 	ORR  R10, R9
 	MOVD R9, ret+40(FP)
@@ -167,7 +168,8 @@ folded:
 	RET
 
 long:
-	// The last 16 bytes are loaded ahead, as a dst that src lies in overwrites them on the way.
+	// The last 16 bytes are loaded first, because the loop may overwrite them when dst overlaps
+	// src.
 	ENDS($16)
 	VLD1   (R6), [V23.B16]
 	VLD1.P 64(R2), [V0.B16, V1.B16, V2.B16, V3.B16]

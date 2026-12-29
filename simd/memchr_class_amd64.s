@@ -1,13 +1,15 @@
 // Adapted from the coregex project, https://github.com/coregx/coregex
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
-// Modified: legacy-SSE MOVD/MOVQ register moves replaced with VEX-encoded
-// VMOVD/VMOVQ to avoid AVX-SSE transition penalties on Intel CPUs, the
-// scalar tail loops replaced with one overlapping vector at the buffer end
-// for the MinLen+ inputs the Go dispatch guarantees, the per-range
-// clamp-and-compare classifier replaced with a nibble table lookup, the
-// 32-byte main loops replaced with 4x unrolled 128-byte blocks, and the
-// block test reduced to one compare over the four raw class values.
+// Modified:
+//   - VEX-encoded VMOVD/VMOVQ replace the legacy-SSE MOVD/MOVQ register moves,
+//     to avoid AVX-SSE transition penalties on Intel CPUs.
+//   - One overlapping vector at the buffer end replaces the scalar tail loops,
+//     for the MinLen+ inputs the Go dispatch guarantees.
+//   - A nibble table lookup replaces the per-range clamp-and-compare
+//     classifier.
+//   - 4x unrolled 128-byte blocks replace the 32-byte main loops, and the
+//     block test is reduced to one compare over the four raw class values.
 
 //go:build amd64
 
@@ -62,8 +64,8 @@
 	VPSHUFB  src, Y0, dst; \
 	VPAND    t0, dst, dst
 
-// NOTWORD leaves in dst a mask with 0xFF in every lane of src that is NOT
-// a word character. t0 is scratch; dst may alias src.
+// NOTWORD leaves in dst a mask with 0xFF in every lane of src that is not a
+// word character. t0 is scratch; dst may alias src.
 #define NOTWORD(src, dst, t0) \
 	WORDBITS(src, dst, t0); \
 	VPCMPEQB Y3, dst, dst
@@ -339,7 +341,7 @@ notword_last32:
 notword_tail_loop:
 	MOVBLZX (SI), AX
 
-	// Check if NOT a word char (inverse of word_tail_loop logic)
+	// Look for a non-word char, the inverse of word_tail_loop.
 	// Word chars: [A-Z], [a-z], [0-9], '_'
 	// If it's a word char, skip; if not, found
 
@@ -368,7 +370,7 @@ notword_check_underscore_gap:
 	CMPB    AL, $95
 	JE      notword_is_word           // It's '_', skip
 
-	// Not a word char - found!
+	// Not a word char: found
 	JMP     notword_found_scalar
 
 notword_is_word:

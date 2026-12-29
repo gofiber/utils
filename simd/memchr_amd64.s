@@ -1,13 +1,14 @@
 // Adapted from the coregex project, https://github.com/coregx/coregex
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
-// Modified: legacy-SSE MOVD/MOVQ register moves replaced with VEX-encoded
-// VMOVD/VMOVQ to avoid AVX-SSE transition penalties on Intel CPUs, the
-// scalar tail loops replaced with overlapping vector rescans of the final
-// window (a vector pair in memchrPairAVX2) for the MinLen+ inputs the Go
-// dispatch guarantees, and the 32-byte main loops replaced with 4x
-// unrolled 128-byte blocks that OR the per-vector masks together and
-// extract a single VPMOVMSKB per block.
+// Modified:
+//   - VEX-encoded VMOVD/VMOVQ replace the legacy-SSE MOVD/MOVQ register moves,
+//     to avoid AVX-SSE transition penalties on Intel CPUs.
+//   - Overlapping vector rescans of the final window (a vector pair in
+//     memchrPairAVX2) replace the scalar tail loops, for the MinLen+ inputs
+//     the Go dispatch guarantees.
+//   - 4x unrolled 128-byte blocks replace the 32-byte main loops. They OR the
+//     per-vector masks together and extract a single VPMOVMSKB per block.
 
 //go:build amd64
 
@@ -17,23 +18,23 @@
 // The kernels below share one loop skeleton:
 //
 //   1. A 128-byte block loop, entered only while base <= end-128. Four
-//      vectors are compared in parallel, their match masks OR-ed together,
+//      vectors are compared in parallel, their match masks are ORed together,
 //      and a single VPMOVMSKB tests all 128 bytes at once. The per-vector
-//      masks stay live, so the (rare) hit path re-extracts them in address
-//      order to locate the first match. This keeps the port-0-only
-//      VPMOVMSKB and the loop bookkeeping off the critical path: the block
-//      loop retires four 32-byte compares for the branch overhead of one.
+//      masks stay live, so the rare hit path can extract them again in
+//      address order to locate the first match. VPMOVMSKB runs on port 0
+//      only. This keeps it and the loop bookkeeping off the critical path:
+//      the block loop retires four 32-byte compares for the branch overhead
+//      of one.
 //   2. A 32-byte loop for the remainder, entered while base <= end-32.
 //   3. One overlapping 32-byte window ending at the buffer end for the
-//      last 1-31 bytes. Lanes before the current base were already
-//      resolved as non-matching, so the first set lane of the overlap
-//      always falls in the new bytes and BSF stays exact.
+//      last 1-31 bytes. Lanes before the current base are already known not
+//      to match, so the first set lane of the overlap always falls in the
+//      new bytes and BSF stays exact.
 //
 // Both loops test their bound at the bottom against a precomputed limit
-// pointer, so the steady state costs one ADDQ/CMPQ/JBE instead of the
-// LEAQ/CMPQ/JA/ADDQ/JMP the original 32-byte loops carried. Inputs shorter
-// than one vector — unreachable through the Go dispatch, which routes them
-// to the SWAR fallbacks — take the scalar tail loops.
+// pointer, so the steady state costs one ADDQ/CMPQ/JBE. Inputs shorter than one
+// vector take the scalar tail loops. The Go dispatch never sends such inputs
+// here, because it routes them to the SWAR fallbacks.
 
 // func memchr2AVX2(haystack []byte, needle1, needle2 byte) int
 //
@@ -366,18 +367,19 @@ found_scalar3:
 // appears at position i and byte2 appears at position i+offset.
 //
 // Algorithm:
-//  1. Broadcast byte1 to YMM0, byte2 to YMM1
+//  1. Broadcast byte1 to YMM0, byte2 to YMM1.
 //  2. For each 32-byte chunk at position p:
-//     - Load haystack[p:p+32], compare with byte1 → mask1
-//     - Load haystack[p+offset:p+offset+32], compare with byte2 → mask2
-//     - AND mask1, mask2 → combined mask (both bytes at correct distance)
-//  3. First set bit in combined mask is the answer
+//     - Load haystack[p:p+32] and compare with byte1 to get mask1.
+//     - Load haystack[p+offset:p+offset+32] and compare with byte2 to get
+//       mask2.
+//     - AND the two masks: a set bit means both bytes at the correct distance.
+//  3. The first set bit in the combined mask is the answer.
 //  4. The block loop runs the same AND over four chunk pairs at a time.
 //  5. The final 1-31 pair positions are rescanned with one overlapping
-//     vector pair whose second load ends exactly at the buffer end; pair
-//     positions before it are known non-matching, so BSF stays exact.
-//     Inputs with fewer than offset+32 bytes — unreachable through the Go
-//     dispatch — take a scalar loop instead.
+//     vector pair whose second load ends exactly at the buffer end. Pair
+//     positions before it are known not to match, so BSF stays exact.
+//     Inputs with fewer than offset+32 bytes take a scalar loop instead;
+//     the Go dispatch never sends those here.
 //
 // Parameters (FP offsets, ABI0; the byte arguments are packed into
 // adjacent 1-byte slots, then padded to align the int argument):
@@ -527,7 +529,7 @@ tail_loop_pair:
 	// byte1 matches, check byte2
 	MOVBLZX (SI)(R10*1), CX              // CX = haystack[SI + offset]
 	CMPB    CL, BL                       // Compare with byte2
-	JE      found_scalar_pair            // Both match!
+	JE      found_scalar_pair            // Both match
 
 tail_next_pair:
 	INCQ    SI
@@ -555,7 +557,7 @@ found_in_block_pair:
 	VPMOVMSKB Y5, CX
 
 found_in_vector_pair:
-	// Match found in vector! CX contains mask
+	// Match found in the vector. CX contains the mask.
 	BSFL    CX, CX                       // CX = index of first set bit (0-31)
 	SUBQ    DI, SI                       // SI = offset from start to current chunk
 	ADDQ    SI, CX                       // CX = absolute index

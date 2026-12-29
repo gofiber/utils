@@ -2,8 +2,8 @@
 
 package simd
 
-// NEON kernels in memchr_arm64.s. Unlike the AVX2 ones they do not take short input: a haystack
-// needs MinLen bytes, for the pair scan MinLen+offset.
+// NEON kernels in memchr_arm64.s. Unlike the AVX2 ones, they do not take short input: a
+// haystack needs MinLen bytes, or MinLen+offset for the pair scan.
 //
 //go:noescape
 func memchr2NEON(haystack []byte, needle1, needle2 byte) int

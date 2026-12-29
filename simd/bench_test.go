@@ -100,8 +100,8 @@ func Benchmark_MemchrPair(b *testing.B) {
 				}
 			}
 		})
-		// The SWAR fallback directly: through the exported function it is
-		// reached only below the AVX2 dispatch length on amd64 hosts.
+		// The SWAR fallback directly. On amd64 hosts the exported function only
+		// reaches it below the AVX2 dispatch length.
 		b.Run(benchName(n)+"/swar", func(b *testing.B) {
 			b.ReportAllocs()
 			for range b.N {
@@ -199,12 +199,11 @@ func Benchmark_MemchrNotWord(b *testing.B) {
 	}
 }
 
-// memmemBenchSizes brackets the routing points memmemMinPairedHaystack
-// (65) and memmemMinSingleHaystack (128) encode. Benchmark_Memmem
-// measures the exported routing end to end — its simd rows up to 64B run
-// bytes.Index plus dispatch, so they show routing overhead only — while
-// Benchmark_Memmem_Prefilter forces the prefilter helpers at every size,
-// making the crossovers themselves reproducible from this file.
+// memmemBenchSizes brackets the routing points memmemMinPairedHaystack (65) and
+// memmemMinSingleHaystack (128). Benchmark_Memmem measures the exported routing
+// end to end. Its simd rows up to 64B run bytes.Index plus dispatch, so they show
+// routing overhead only. Benchmark_Memmem_Prefilter forces the prefilter helpers
+// at every size, so the crossovers themselves can be reproduced from this file.
 var memmemBenchSizes = []int{8, 32, 64, 96, 128, 192, 512, 4096}
 
 func Benchmark_Memmem(b *testing.B) {
@@ -230,18 +229,20 @@ func Benchmark_Memmem(b *testing.B) {
 	}
 }
 
-// Benchmark_Memmem_Prefilter drives the prefilter helpers directly,
-// bypassing Memmem's routing, so the memmemMinPairedHaystack and
-// memmemMinSingleHaystack tradeoffs are measurable instead of asserted.
-// Each helper gets the needle shape Memmem actually routes to it: the
-// paired scan (short needle, two distinct rare bytes) is level with
+// Benchmark_Memmem_Prefilter calls the prefilter helpers directly, bypassing
+// Memmem's routing, so that the tradeoffs behind memmemMinPairedHaystack and
+// memmemMinSingleHaystack can be measured. Each helper gets the needle shape
+// that Memmem routes to it.
+//
+// The paired scan (short needle, two distinct rare bytes) is level with
 // bytes.Index's brute-force kernel at 64B and wins from 65B up, where
 // bytes.Index switches to a first-byte-anchored loop.
-// The single scan (long needle) anchors on 'q', which benchData's
-// repeating 'a'..'w' cycle yields every 23 bytes, so from a few hundred
-// bytes up it burns its miss budget and lands on the fallback, tracking
-// bytes.Index within a constant — the documented bounded worst case; its
-// wins come on data where the anchor byte is genuinely rare.
+//
+// The single scan (long needle) anchors on 'q', which benchData's repeating
+// 'a'..'w' cycle yields every 23 bytes. From a few hundred bytes up it burns
+// its miss budget and lands on the fallback, which stays within a constant of
+// bytes.Index. That is the documented worst case. The single scan wins on data
+// where the anchor byte is rare.
 func Benchmark_Memmem_Prefilter(b *testing.B) {
 	pairNeedle := []byte("q7z")
 	pairInfo := SelectRareBytes(pairNeedle)
@@ -287,10 +288,10 @@ func Benchmark_Memmem_Prefilter(b *testing.B) {
 	}
 }
 
-// Benchmark_Memmem_Adversarial pins the miss-budget fallback: every
-// haystack position is a rare-byte anchor and the needle mismatches only at
-// its last byte, the shape that used to degrade to O(n*m). With the budget
-// it must track bytes.Index within a constant.
+// Benchmark_Memmem_Adversarial covers the miss-budget fallback. Every haystack
+// position is a rare-byte anchor and the needle mismatches only at its last
+// byte, which degrades to O(n*m) without the budget. With it, the time must
+// stay within a constant of bytes.Index.
 func Benchmark_Memmem_Adversarial(b *testing.B) {
 	// The mismatch byte must rank as more common than 'z' so the rare-byte
 	// selection anchors on 'z' and every haystack position is a candidate.
@@ -380,8 +381,8 @@ func Benchmark_CountNonASCII(b *testing.B) {
 	}
 }
 
-// Benchmark_CRC32 pairs the folding kernel with the table loop behind it and with hash/crc32, which
-// takes a polynomial of its own a byte at a time.
+// Benchmark_CRC32 compares the folding kernel with the table loop behind it and
+// with hash/crc32, which takes a custom polynomial one byte at a time.
 func Benchmark_CRC32(b *testing.B) {
 	const poly = 0xD5828281
 	c, table := NewCRC32(poly), crc32.MakeTable(poly)
@@ -408,9 +409,9 @@ func Benchmark_CRC32(b *testing.B) {
 	}
 }
 
-// benchInputs returns benchData of sizes[0] to sizes[1] bytes, and what to call it. Short inputs change their length from
-// one to the next, as names, tokens and paths do: a byte loop over inputs of one length gains several nanoseconds from
-// the branch predictor.
+// benchInputs returns benchData of sizes[0] to sizes[1] bytes, and what to call it. Short inputs vary in length from
+// one to the next, as names, tokens and paths do, because a byte loop over inputs of a single length gains several
+// nanoseconds from the branch predictor.
 func benchInputs(sizes [2]int) (name string, inputs [][]byte) { //nolint:nonamedreturns // the pair reads better named
 	name, data := benchName(sizes[1]), benchData(sizes[1])
 	if sizes[0] < sizes[1] {
@@ -448,7 +449,7 @@ func Benchmark_ByteSet(b *testing.B) {
 	}
 }
 
-// Benchmark_CopyLowerMask pairs the kernel with the word loop behind it.
+// Benchmark_CopyLowerMask compares the kernel with the word loop behind it.
 func Benchmark_CopyLowerMask(b *testing.B) {
 	for _, sizes := range [][2]int{{1, 7}, {8, 15}, {16, 31}, {32, 64}, {512, 512}} {
 		name, inputs := benchInputs(sizes)

@@ -4,8 +4,8 @@
 
 // The algorithm of crc32_amd64.s, with PMULL for PCLMULQDQ.
 
-// FOLD moves the block in acc forward by the distance that k stands for and adds next, the block
-// there. t is scratch.
+// FOLD moves the block in acc forward by the distance that k stands for and adds next, the block at
+// that place. t is scratch.
 #define FOLD(k, acc, next, t) \
 	VPMULL  k.D1, acc.D1, t.Q1      \
 	VPMULL2 k.D2, acc.D2, acc.Q1    \

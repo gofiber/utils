@@ -6,7 +6,7 @@ import (
 	"golang.org/x/sys/cpu"
 )
 
-// hasCLMUL gates the folding kernel in crc32_arm64.s.
+// hasCLMUL enables the folding kernel in crc32_arm64.s.
 var hasCLMUL = cpu.ARM64.HasPMULL
 
 // crcFold folds p into rest. len(p) is a multiple of 16 and at least crcFoldMinLen.

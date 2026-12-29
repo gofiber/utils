@@ -3,8 +3,8 @@
 #include "textflag.h"
 
 // All kernels load 32 bytes per step. The last step ends at the last byte and overlaps the one
-// before it, whose bytes did not match, so the first match in it is still the first of all.
-// byteSetScan takes 8 to 31 bytes as well, apart from its loop.
+// before it, whose bytes did not match, so its first match is still the first of all.
+// byteSetScan also takes 8 to 31 bytes, outside its loop.
 //
 // R0 start, R4 position, R6 last position, V5 syndrome weights.
 
@@ -15,7 +15,8 @@
 	ADD  R0, R1, R6      \
 	SUB  $32, R6
 
-// Goes to found if a lane of X or Y is set, to none after the last step, else on to loop.
+// STEP goes to found if a lane of X or Y is set, to none after the last step, and
+// otherwise back to loop.
 #define STEP(X, Y) \
 	VORR  X.B16, Y.B16, V20.B16  \
 	VADDP V20.D2, V20.D2, V20.D2 \
@@ -28,7 +29,8 @@
 	CSEL  LO, R4, R6, R4         \
 	B     loop
 
-// The index of the first set lane into R0: two syndrome bits per lane, as in internal/bytealg.
+// INDEX puts the index of the first set lane into R0, from two syndrome bits per lane as
+// in internal/bytealg.
 #define INDEX(X, Y) \
 	VAND  V5.B16, X.B16, X.B16 \
 	VAND  V5.B16, Y.B16, Y.B16 \
@@ -140,9 +142,9 @@ none:
 	MOVD R0, ret+40(FP)
 	RET
 
-// INSIDE leaves 0xFF in the lanes of v whose byte is in the set, flipped by V22. See OUTSIDE in
-// byteset_amd64.s: VTBL gives 0 for an index past its table and VTBX keeps what is there. V16 and
-// V17 are the tables, V18 the bits, V19 0x8F and V21 0x80 in every lane.
+// INSIDE leaves 0xFF in the lanes of v whose byte is in the set, flipped by V22. It works like
+// OUTSIDE in byteset_amd64.s, with VTBL giving 0 for an index past its table and VTBX keeping
+// what is there. V16 and V17 are the tables, V18 the bits, V19 0x8F and V21 0x80 in every lane.
 #define INSIDE(v) \
 	VAND   V19.B16, v.B16, V23.B16     \
 	VTBL   V23.B16, [V16.B16], V24.B16 \
