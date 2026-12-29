@@ -1,11 +1,11 @@
 // Package swar provides SWAR (SIMD within a register) primitives that process
-// eight ASCII bytes per uint64 word. They are exported so downstream packages
-// can fuse their own scans.
+// eight ASCII bytes per uint64 word. They are exported so downstream packages can
+// fuse their own scans.
 //
-// Results are per lane (exact for Match*, approximate for ZeroLanes) and
-// identical on little- and big-endian platforms. Load8 and Store8 always use
-// little-endian lane order (lane 0, the least significant byte, is the lowest
-// byte index) and panic unless the eight bytes lie within len. No unsafe is used.
+// Results are per lane (exact for Match*, approximate for ZeroLanes) and identical
+// on little- and big-endian platforms. Load8 and Store8 always use little-endian
+// lane order (lane 0, the least significant byte, is the lowest byte index) and
+// panic unless the eight bytes lie within len. The package does not use unsafe.
 package swar
 
 import (
@@ -26,10 +26,10 @@ const (
 	LowSeven = 0x7f7f7f7f7f7f7f7f
 )
 
-// Load8 assembles s[i:i+8] into a little-endian uint64: s[i] becomes the
-// least significant byte (lane 0). It panics unless i+8 <= len(s), also for a
-// []byte with spare capacity. In word loops, pin each group with a three-index
-// reslice; load at constant offsets.
+// Load8 assembles s[i:i+8] into a little-endian uint64: s[i] becomes the least
+// significant byte (lane 0). It panics unless i+8 <= len(s), even if a []byte
+// has spare capacity. In word loops, pin each group with a three-index reslice
+// and load at constant offsets.
 func Load8[S ~string | ~[]byte](s S, i int) uint64 {
 	_ = s[i+7] // len, not cap
 	w := s[i : i+8]
@@ -44,7 +44,7 @@ func Load8[S ~string | ~[]byte](s S, i int) uint64 {
 }
 
 // Store8 writes w into b[i:i+8] in Load8's lane order (lane 0 at b[i]). It
-// panics unless i+8 <= len(b), also with spare capacity.
+// panics unless i+8 <= len(b), even if b has spare capacity.
 func Store8(b []byte, i int, w uint64) {
 	d := b[:len(b):len(b)][i : i+8] //nolint:modernize // slices.Clip puts Store8 at cost 81 of the inlining budget 80
 	d[0] = byte(w)
@@ -74,12 +74,13 @@ func ToUpperWord(w uint64) uint64 {
 	return w &^ (MatchRangeMask(w, 'a', 'z') >> 2)
 }
 
-// ZeroLanes returns a mask flagging the zero-byte lanes of x; two ops cheaper
-// than MatchByteMask for first-match scans: ZeroLanes(w ^ Broadcast(c)). The
-// mask is zero iff x has no zero byte, every true zero lane is flagged (so OR
-// or AND combinations of masks never lose a match), and the lowest set lane is
-// the lowest true zero lane. Lanes above it may be false positives (borrows
-// propagate upward): re-verify them, or use MatchByteMask for exact lanes.
+// ZeroLanes returns a mask that flags the zero-byte lanes of x. For first-match
+// scans, ZeroLanes(w ^ Broadcast(c)) is two operations cheaper than MatchByteMask.
+//
+// The mask is zero iff x has no zero byte. Every true zero lane is flagged, so
+// ORing or ANDing masks never loses a match, and the lowest set lane is the
+// lowest true zero lane. Lanes above it may be false positives, because borrows
+// propagate upward. Verify those again, or use MatchByteMask for exact lanes.
 func ZeroLanes(x uint64) uint64 {
 	return (x - Ones) &^ x & HighBits
 }

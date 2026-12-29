@@ -15,7 +15,7 @@ func ToUpper(s string) string {
 	return caseconv.ToUpperString(s)
 }
 
-// Sub-word inputs convert in place here, as in the bytes package, which has the measurement.
+// Inputs shorter than a word are converted here, as in the bytes package, which has the numbers.
 
 // UnsafeToLower converts an ASCII string to lower-case by mutating its backing bytes in-place.
 // This function is unsafe: it breaks string immutability and must only be used when the

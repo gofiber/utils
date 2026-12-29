@@ -165,8 +165,8 @@ func Benchmark_ToLower(b *testing.B) {
 	}
 }
 
-// Benchmark_ToLower_Unchanged times what most calls are: an input with nothing to convert, of the
-// lengths a path, a host or a header value has.
+// Benchmark_ToLower_Unchanged times the usual call: an input with nothing to
+// convert, at the lengths of a path, a host or a header value.
 func Benchmark_ToLower_Unchanged(b *testing.B) {
 	for _, tc := range []struct{ name, input string }{
 		{"1B", "/"},

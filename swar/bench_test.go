@@ -10,14 +10,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The benchmarks below compare the SWAR primitives against their stdlib
+// The benchmarks below compare the SWAR primitives with their stdlib
 // counterparts, using the fiber-vs-default sub-run naming shared with the
 // strings and bytes packages.
-// The primitives are exported as building blocks, so each benchmark measures
-// the canonical loop composed from them (documented in the examples), not a
-// bare primitive call: that is the unit of work a stdlib function performs.
-// The composed loops live below and are pinned to the stdlib results by
-// Test_BenchLoops_MatchStdlib.
+//
+// The primitives are building blocks, while a stdlib function does a whole
+// scan. So each benchmark measures the canonical loop built from them (see the
+// examples) instead of a bare primitive call. Test_BenchLoops_MatchStdlib
+// checks those loops against the stdlib results.
 
 // swarIndexByte is ExampleZeroLanes' canonical first-match scan: broadcast
 // once, scan full words, and finish 8+ byte inputs with one overlapping word.
@@ -82,7 +82,7 @@ func swarIndexDigit(s string) int {
 }
 
 // swarToLower lower-cases ASCII in place, one word at a time, with a scalar
-// tail — the loop internal/caseconv builds from the same primitives.
+// tail. internal/caseconv builds the same loop from these primitives.
 func swarToLower(b []byte) {
 	i := 0
 	for ; i+WordLen <= len(b); i += WordLen {
@@ -95,9 +95,9 @@ func swarToLower(b []byte) {
 	}
 }
 
-// Test_BenchLoops_MatchStdlib pins the composed benchmark loops to the
-// stdlib functions they are measured against, across sub-word, exact-word,
-// and multi-word lengths with the needle at every position and absent.
+// Test_BenchLoops_MatchStdlib checks the benchmark loops against the stdlib
+// functions they are compared with, at sub-word, exact-word and multi-word
+// lengths, with the needle at every position and absent.
 func Test_BenchLoops_MatchStdlib(t *testing.T) {
 	t.Parallel()
 	sizes := []int{0, 1, 7, 8, 9, 16, 31, 64, 512}
@@ -119,8 +119,7 @@ func Test_BenchLoops_MatchStdlib(t *testing.T) {
 			if at >= 0 {
 				d[at] = '7'
 			}
-			// Pin against strings.IndexAny — the same stdlib function the
-			// benchmark's default leg measures.
+			// Compare with strings.IndexAny, which the benchmark's default leg measures.
 			ds := string(d)
 			require.Equal(t, strings.IndexAny(ds, "0123456789"), swarIndexDigit(ds), "IndexDigit size %d at %d", n, at)
 		}

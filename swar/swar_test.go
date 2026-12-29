@@ -133,7 +133,8 @@ func Test_MatchByteMask_Exhaustive(t *testing.T) {
 
 func Test_MatchRangeMask_Exhaustive(t *testing.T) {
 	t.Parallel()
-	// Neighbors hold the range boundaries and extremes: carry-freedom is about adjacent lanes.
+	// Neighbors hold the range boundaries and extremes, because a carry would come
+	// from an adjacent lane.
 	for lo := 0; lo <= 0x7F; lo++ {
 		for hi := lo; hi <= 0x7F; hi++ {
 			base := [8]byte{0x00, byte(lo), byte(hi), byte(lo) - 1, byte(hi) + 1, 0x7F, 0x80, 0xFF}
@@ -190,9 +191,9 @@ func Test_FirstLane_LastLane(t *testing.T) {
 	}
 }
 
-// Benchmark_Load8_Fusion guards load combining (unfused, Load8 is ~4-8x slower): per-byte speed
-// means the reslice idiom stopped fusing and Load8 needs concrete string/[]byte helpers.
-// Advisory only: run it when touching Load8/Store8 or bumping Go.
+// Benchmark_Load8_Fusion guards load combining, without which Load8 is ~4-8x slower. If it runs
+// at per-byte speed, the reslice idiom has stopped fusing and Load8 needs concrete
+// string/[]byte helpers. It is advisory only: run it when touching Load8/Store8 or bumping Go.
 func Benchmark_Load8_Fusion(b *testing.B) {
 	buf := make([]byte, 4096)
 	for i := range buf {

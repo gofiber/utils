@@ -6,11 +6,10 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// ExampleZeroLanes shows the canonical first-match scan: broadcast the
-// needle once, scan full words, and finish 8+ byte inputs with one
-// overlapping word at len(s)-8. The overlap is safe because lanes before
-// the loop's exit index are known non-matching, so the first set lane
-// always falls into the new bytes.
+// ExampleZeroLanes shows the canonical first-match scan: broadcast the needle
+// once, scan full words, and finish 8+ byte inputs with one overlapping word at
+// len(s)-8. The overlap is safe because lanes before the loop's exit index are
+// known not to match, so the first set lane always falls into the new bytes.
 func ExampleZeroLanes() {
 	indexByte := func(s string, c byte) int {
 		n := len(s)
@@ -45,15 +44,15 @@ func ExampleZeroLanes() {
 	// -1
 }
 
-// ExampleZeroLanes_blockScan shows the multi-word variant of the
-// first-match scan: compute each word's mask independently, test their OR
-// once per block, and resolve the lower word first. Combining is safe for
-// first-match scans because a ZeroLanes mask is zero iff its word has no
-// match and its lowest set lane is exact — so when only the second word
-// matched, its first set lane is still the true first match. Exact masks
-// (MatchByteMask, MatchRangeMask) may be combined the same way, block width
-// is free to grow (four words per branch is common for long inputs), and
-// the resolve ladder extends one `if` per extra word.
+// ExampleZeroLanes_blockScan shows the multi-word variant of the first-match
+// scan: compute each word's mask independently, test their OR once per block,
+// and check the lower word first. This is safe because a ZeroLanes mask is zero
+// iff its word has no match, and its lowest set lane is exact. If only the
+// second word matched, its first set lane is still the true first match.
+//
+// Exact masks (MatchByteMask, MatchRangeMask) can be combined the same way.
+// Blocks can also be wider (four words per branch is common for long inputs),
+// with one more `if` per extra word to find the match.
 func ExampleZeroLanes_blockScan() {
 	indexByte := func(s string, c byte) int {
 		needle := swar.Broadcast(c)
