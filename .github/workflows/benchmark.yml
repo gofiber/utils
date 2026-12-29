@@ -37,6 +37,6 @@ jobs:
     with:
       # ~9 months of default-branch pushes (59 in the 90 days before 2026-07)
       max-items-in-chart: 180
-      # ~15 min per run for 86 top-level benchmarks; the weight sits in their 187
-      # b.Run sub-benchmarks, which stay with their parent, so the split is by name.
+      # ~15 min per run for 86 top-level benchmarks. Most of that is in their 187 b.Run
+      # sub-benchmarks, which stay with their parent, so the split is by name.
       shards: 6

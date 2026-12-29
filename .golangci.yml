@@ -21,7 +21,7 @@ issues:
 linters:
   exclusions:
     paths:
-      - internal # TODO: Do not ignore interal packages
+      - internal # TODO: Do not ignore internal packages
     rules:
       - linters:
           - err113

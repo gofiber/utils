@@ -38,9 +38,9 @@ jobs:
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 30
     env:
-      # All GitHub-hosted amd64 runners provide AVX2; fail loudly if the
-      # simd package silently falls back to the portable tier (see
-      # Test_Accelerated). Non-amd64 builds (e.g. macos arm64) ignore it.
+      # All GitHub-hosted amd64 runners have AVX2, so fail if the simd package
+      # falls back to the portable tier (see Test_Accelerated). Non-amd64 builds
+      # (e.g. macos arm64) ignore this.
       GOFIBER_SIMD_REQUIRE_AVX2: "1"
     steps:
       - name: Fetch Repository
@@ -68,8 +68,9 @@ jobs:
           flags: unittests
           slug: gofiber/utils
 
-      # The word loops compare against n-K, not i+K, which wraps for a slice near math.MaxInt32 on a
-      # 32-bit platform; only a 32-bit run, with the 2 GiB scans enabled, can tell (limits_32bit_test.go).
+      # The word loops compare against n-K, because i+K wraps for a slice near
+      # math.MaxInt32 on a 32-bit platform. Only a 32-bit run with the 2 GiB
+      # scans enabled can catch that (limits_32bit_test.go).
       - name: Test (32-bit)
         if: ${{ runner.os == 'Linux' }}
         env:
