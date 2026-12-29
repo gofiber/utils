@@ -51,3 +51,16 @@ func Test_ByteSet_StaysInBounds(t *testing.T) {
 		require.Equal(t, n-1, digits.Index(p), "%d bytes", n)
 	}
 }
+
+// Test_CopyLowerMask_StaysInBounds is Test_CRC32_StaysInBounds for a kernel that writes, too.
+func Test_CopyLowerMask_StaysInBounds(t *testing.T) {
+	t.Parallel()
+	for n := 1; n <= 200; n++ {
+		src, dst, lower := guardedTail(t, n), guardedTail(t, n), guardedTail(t, n)
+		copy(src, fill(n, 1))
+		want, mask := refCopyLowerMask(src, src[0])
+		require.Equal(t, mask, CopyLowerMask(dst, lower, src, src[0]), "%d bytes", n)
+		require.Equal(t, src, dst, "%d bytes", n)
+		require.Equal(t, want, lower, "%d bytes", n)
+	}
+}

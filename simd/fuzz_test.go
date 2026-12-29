@@ -216,3 +216,19 @@ func FuzzByteSet(f *testing.F) {
 		}
 	})
 }
+
+func FuzzCopyLowerMask(f *testing.F) {
+	f.Add([]byte("/Api/v1/Users/42"), byte('/'))
+	f.Add(bytes.Repeat([]byte("@AZ[`az{"), 9), byte('Z'))
+	f.Add([]byte{0xc0, 0xda, 0xdb, 0xff}, byte(0xff))
+	f.Fuzz(func(t *testing.T, src []byte, c byte) {
+		want, mask := refCopyLowerMask(src, c)
+		dst, lower := make([]byte, len(src)), make([]byte, len(src))
+		if got := CopyLowerMask(dst, lower, src, c); got != mask || !bytes.Equal(dst, src) || !bytes.Equal(lower, want) {
+			t.Fatalf("CopyLowerMask(%q, %#x) = %#x, %q, %q, want %#x, lower %q", src, c, got, dst, lower, mask, want)
+		}
+		if got := copyLowerMaskGeneric(dst, lower, src, c); got != mask || !bytes.Equal(dst, src) || !bytes.Equal(lower, want) {
+			t.Fatalf("copyLowerMaskGeneric(%q, %#x) = %#x, %q, %q, want %#x, lower %q", src, c, got, dst, lower, mask, want)
+		}
+	})
+}
