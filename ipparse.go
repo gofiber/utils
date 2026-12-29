@@ -8,13 +8,10 @@ import (
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 )
 
-// ParseIPv4 parses a dotted-decimal IPv4 address into a netip.Addr. It accepts
-// exactly the IPv4 strings netip.ParseAddr does: four octets 0-255, no leading
-// zeros, nothing before or after. Everything else, including IPv6 forms,
-// reports ok=false. It never allocates, so []byte callers skip both the string
-// conversion and netip's error construction.
-//
-// IsIPv4 accepts the same strings and only validates.
+// ParseIPv4 parses a dotted-decimal IPv4 address into a netip.Addr, without
+// allocating. It accepts exactly the IPv4 strings netip.ParseAddr does: four
+// octets 0-255, no leading zeros, nothing before or after. IsIPv4 accepts the
+// same strings and only validates.
 func ParseIPv4[S byteSeq](s S) (netip.Addr, bool) {
 	var b [4]byte
 	n := len(s)
@@ -65,14 +62,12 @@ func ParseIPv4[S byteSeq](s S) (netip.Addr, bool) {
 }
 
 // ParseIPv6 parses an IPv6 address into a netip.Addr. It accepts exactly the IPv6
-// strings netip.ParseAddr does: 16-bit hex fields, one optional "::", an optional
-// embedded dotted-decimal IPv4 tail, and an optional non-empty "%zone" suffix.
-// Everything else reports ok=false, including plain IPv4 forms (use ParseIPv4 for
-// those). Only a zone allocates, because netip.Addr stores zones as strings.
+// strings netip.ParseAddr does, including an embedded IPv4 tail and a non-empty
+// "%zone" suffix, but not plain IPv4 forms (use ParseIPv4 for those). Only a zone
+// allocates, because netip.Addr stores zones as strings.
 //
-// IsIPv6 only validates, and it follows net.ParseIP, which rejects zones. The
-// two therefore disagree on zoned input, and that is intended: use ParseIPv6
-// when a zone is acceptable and IsIPv6 when it is not.
+// IsIPv6 only validates and follows net.ParseIP, which rejects zones. The two
+// therefore disagree on zoned input, and that is intended.
 func ParseIPv6[S byteSeq](s S) (netip.Addr, bool) {
 	n := len(s)
 	zone := bytes.IndexByte(unsafeconv.Bytes(s), '%')

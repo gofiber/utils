@@ -196,9 +196,7 @@ var tailLanes = [16]uint64{
 
 // lanes4to7 puts the values of k digits, 4 to 7 of them, into the top k lanes of a word, with
 // zeros in the lanes below. lo is the window of the first four digits and hi that of the last
-// four, and they hold the same digits where they overlap. hi takes the top four lanes. lo is
-// shifted so that the lanes they share get the same value twice. All of this takes one shift
-// by a count that depends on k.
+// four. Where they overlap, both give the same lanes the same values.
 func lanes4to7(lo, hi uint32, k int) uint64 {
 	return uint64(lo-fourZeros)<<(8*uint(8-k)) | uint64(hi-fourZeros)<<32
 }
@@ -222,13 +220,11 @@ const (
 )
 
 // parseInteger parses s into an integer of at most maxRange and, for a signed kind, at least
-// -maxRange-1. It matches strconv.ParseUint and strconv.ParseInt in base 10, except that an error
-// comes with a zero result. It returns the two's-complement bits, and each parser above, which is
-// a plain forwarding call to this function, converts them to its own type.
+// -maxRange-1. It matches strconv in base 10, except that an error comes with a zero result. It
+// returns the two's-complement bits, which the parsers above convert to their own types.
 //
-// The body handles nearly every input: 1 to 20 digits, or a sign and up to 19. It builds the
-// errors for those inputs at the end and calls nothing before that, so it never has to keep its
-// arguments for after a call.
+// The body handles 1 to 20 digits, or a sign and up to 19. It calls nothing before it has the
+// result or the kind of error, so it never has to keep its arguments for after a call.
 func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error) {
 	if kind&kindSigned != 0 && len(s) > 0 {
 		// One test of the first byte separates the common input, which starts with a digit,
@@ -291,17 +287,14 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 	}
 
-	// A uint64 holds any 19 digits, and 20 for its largest values, so the range is
-	// checked once, at the end.
-	//
-	// The helpers below are called inside a condition or a larger expression. A line that is only
-	// a call to an inlined helper leaves a one-byte no-op behind, which marks where the call was.
+	// A uint64 holds any 19 digits, and 20 for its largest values, so the range is checked once,
+	// at the end. The helpers are called inside a condition or a larger expression for the reason
+	// that EqualFold gives.
 	switch k := len(s); {
 	case k < 4:
 		// One to three digits, without a loop. A byte loop would end on a branch that depends
-		// on the length, which mispredicts for a caller with inputs of mixed lengths. Here
-		// that branch only separates one digit from more than one, and the third digit is
-		// added without a branch.
+		// on the length, which mispredicts for inputs of mixed lengths. Here the third digit
+		// is added without a branch.
 		if k == 0 {
 			goto empty
 		}
@@ -463,9 +456,8 @@ tooBig:
 }
 
 // intError is the error of kind's parser for the input num. Each case of the switch stores the
-// name as a constant. While the garbage collector marks, every pointer store has to be reported
-// to it, except for a pointer the compiler knows to be in read-only data. A name looked up in a
-// table would be a pointer like any other. This saves 0.4 ns per error on average.
+// name as a constant, because a pointer into read-only data does not have to be reported to the
+// garbage collector while it marks. That saves 0.4 ns per error on average.
 func intError(kind intKind, num string, err error) *strconv.NumError {
 	e := &strconv.NumError{Num: num, Err: err}
 	switch kind {
@@ -493,10 +485,8 @@ func intError(kind intKind, num string, err error) *strconv.NumError {
 	return e
 }
 
-// emptyError is intError for an empty input. It leaves Num as the constant "" instead of the
-// input itself, which would keep the bytes it was cut from alive. That way the garbage
-// collector has to hear of neither the name nor the input. Like numError it is a call.
-// ParseInt does not use it, because parseInteger builds that error itself.
+// emptyError is intError for an empty input. Num stays the constant "", because the input itself
+// would keep the bytes it was cut from alive. parseInteger builds ParseInt's error itself.
 //
 //go:noinline
 func emptyError(kind intKind) *strconv.NumError {
@@ -545,10 +535,9 @@ func numError[S byteSeq](kind intKind, s S, err error) error {
 	return intError(kind, string(s), err)
 }
 
-// parseIntegerRest gives strconv's result for what parseInteger does not settle. That is an input
-// of over 20 bytes, or over 19 after a sign, which only leading zeros keep in range, and an input
-// with a non-digit after enough digits to be out of range first. i is 1 if parseInteger found
-// that s[0] is a sign, else 0.
+// parseIntegerRest gives strconv's result for what parseInteger does not settle: more digits than
+// it reads, which only leading zeros keep in range, and a non-digit after enough digits to be out
+// of range first. i is 1 if s[0] is a sign, else 0.
 func parseIntegerRest[S byteSeq](s S, kind intKind, maxRange uint64, i int) (uint64, error) {
 	neg, limit, digitsMax := false, maxRange, maxRange
 	if kind&kindSigned != 0 {

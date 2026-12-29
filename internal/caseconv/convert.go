@@ -7,21 +7,17 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// The four converters below are the same body, written out for strings and byte slices and for
-// each direction. A change to one has to go into all four, and the tests compare each of them
-// with a byte loop at every length and position. A single generic function would take a
-// dictionary ahead of its argument. That costs each call a load and, when the argument comes
-// back unchanged, a move of each of its words: 0.26 ns of 1.8 ns for an empty byte slice, and
-// 0.3 ns of 8 ns for one of 65 bytes (benchstat, Go 1.26, linux/amd64).
+// The four converters below are the same body, written out for strings and byte slices and for each
+// direction. A change to one has to go into all four, and the tests compare each of them with a
+// byte loop at every length and position. A single generic function would take a dictionary ahead
+// of its argument, which costs 0.26 to 0.3 ns per call (benchstat, Go 1.26, linux/amd64).
 //
-// Each converter returns s with its ASCII letters in the other case. If there is nothing to convert
-// it returns s itself, otherwise a copy that is never written again, so the copy can be a string.
+// Each converter returns s itself if there is nothing to convert, otherwise a copy that is never
+// written again, so that it can be a string.
 //
-// Most paths, hosts and header values have at most 64 bytes and nothing to convert. For those,
-// the words are tested in one branch, with the last ones overlapping the first. From 16 bytes
-// on, the first word gets a branch of its own, because mixed-case input usually starts with a
-// letter to convert. An input under 16 bytes that has one is converted as the words or bytes
-// already read for the test, and the only call left is the allocation.
+// Most paths, hosts and header values have at most 64 bytes and nothing to convert. Their words are
+// tested in one branch, with the last ones overlapping the first. From 16 bytes on, the first word
+// gets a branch of its own, because mixed-case input usually starts with a letter to convert.
 
 // ToLowerString is strings.ToLower.
 func ToLowerString(s string) string {
@@ -415,10 +411,9 @@ func ToUpperBytes(s []byte) []byte {
 // other bits of a lane mean nothing, so callers mask the result with swar.HighBits, once for
 // all the words they test together.
 //
-// This is swar.MatchRangeMask written out for 'A' to 'Z'. A helper that only passes its
-// argument on to another inlined call leaves a one-byte no-op that marks the inner call. So
-// does a line in a converter that is nothing but a call to a helper, which is why every line
-// above that calls one also tests, combines or masks its result.
+// This is swar.MatchRangeMask written out for 'A' to 'Z'. A helper or a line that does
+// nothing but call an inlined function leaves a one-byte no-op that marks the call, so every
+// line above that calls upperBits also tests, combines or masks its result.
 func upperBits(w uint64) uint64 {
 	b := w & swar.LowSeven
 	return (b + (0x80-'A')*swar.Ones) &^ (b + (0x80-'Z'-1)*swar.Ones) &^ w

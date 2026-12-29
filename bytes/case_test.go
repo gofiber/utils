@@ -182,10 +182,8 @@ func Benchmark_ToUpperBytes(b *testing.B) {
 	}
 }
 
-// Test_Case_PathCoverage exercises every dispatch path of the case
-// converters in-package: sub-word inputs, word-path inputs with the first
-// change at each interesting offset, identity returns when nothing changes,
-// and non-ASCII passthrough.
+// Test_Case_PathCoverage exercises every dispatch path of the case converters:
+// sub-word and word-path inputs, identity returns, and non-ASCII passthrough.
 func Test_Case_PathCoverage(t *testing.T) {
 	t.Parallel()
 

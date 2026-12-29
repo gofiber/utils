@@ -474,11 +474,9 @@ func Test_Format_Sweep(t *testing.T) {
 	}
 }
 
-// AppendUint and AppendInt store five digits or more into dst as words if it has room for
-// them. This test appends behind a prefix, with more room than the result takes, with exactly
-// enough and with one byte less. The prefix must stay, the result must match strconv and stay
-// in the array if it fits, and no byte behind it may be written, because that capacity may
-// hold the caller's data.
+// AppendUint and AppendInt store five digits or more into dst as words if it has room for them.
+// This appends behind a prefix, with room to spare, with exactly enough and with one byte less.
+// No byte behind the result may be written, because that capacity may hold the caller's data.
 func Test_Append_Capacity(t *testing.T) {
 	t.Parallel()
 	const (
@@ -545,9 +543,8 @@ func Test_Append_Capacity(t *testing.T) {
 }
 
 // Test_Append_GrowsOnce is not parallel, because AllocsPerRun needs nothing else to allocate.
-// A dst without room for a value grows once, whatever part of the value still fits, and one
-// with room for all of it does not grow. A sign appended on its own would grow a full dst to
-// as little as 8 bytes, and the digits would then grow it a second time.
+// A dst without room for a value grows once, for the sign and the digits together, and one
+// with room does not grow.
 func Test_Append_GrowsOnce(t *testing.T) {
 	var sink []byte
 	backing := make([]byte, 64)

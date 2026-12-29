@@ -40,13 +40,10 @@ func refFirstIndex(b []byte, lo, hi byte) int {
 	return -1
 }
 
-// assertCaseParity runs the whole interface over one input. The randomized and
-// fuzz tests share it.
-//
-// Expected results are computed before each call, and src is compared with an
-// untouched copy afterwards. The converters promise only to read src. An illegal
-// write there would itself be a case fold, so a reference computed afterwards
-// would match the corrupted input and miss the bug.
+// assertCaseParity runs the whole interface over one input. Expected results are
+// computed before each call. The converters must not write to src, and an
+// illegal write there would itself be a case fold, which a reference computed
+// afterwards would miss.
 func assertCaseParity(t *testing.T, src []byte) {
 	t.Helper()
 
@@ -108,10 +105,8 @@ func Test_CaseConv_Randomized(t *testing.T) {
 }
 
 // Test_CaseConv_Lengths walks every length with the changing byte at every
-// position, so each word and block offset is the first change once and the
-// overlapping tail store meets every residue. The letter-free filler has a byte
-// >= 0x80 in every word: without MatchRangeMask's high-bit clear, 0xE9 falsely
-// matches 'a'..'z' and this fails.
+// position. The letter-free filler has a byte >= 0x80 in every word: without
+// MatchRangeMask's high-bit clear, 0xE9 falsely matches 'a'..'z' and this fails.
 func Test_CaseConv_Lengths(t *testing.T) {
 	t.Parallel()
 
@@ -141,12 +136,10 @@ func Test_CaseConv_Lengths(t *testing.T) {
 	}
 }
 
-// Test_ConvertFrom_PrefixIsTakenOnTrust checks the prefix skip. No call within
-// the contract can show it, because there the skipped bytes are unchanged either
-// way. So these calls pass a first above the true first change, which the doc
-// warns mis-converts, and fail if the alignment or prefix copy is dropped. The
-// results are not a clean unconverted prefix, because the overlapping tail store
-// folds src back over part of it.
+// Test_ConvertFrom_PrefixIsTakenOnTrust checks the prefix skip by passing a first
+// above the true first change, which the doc warns mis-converts. Calls within the
+// contract cannot show it, because there the skipped bytes are unchanged either
+// way. The overlapping tail store folds part of the prefix all the same.
 func Test_ConvertFrom_PrefixIsTakenOnTrust(t *testing.T) {
 	t.Parallel()
 

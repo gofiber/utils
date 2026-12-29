@@ -253,10 +253,9 @@ func Test_AppendUnescape_Randomized(t *testing.T) {
 	}
 }
 
-// Test_AppendUnescape_Clusters walks the byte loop that takes over where an escape closely
-// follows another: the gap that hands over and the one that does not, its scan after a run
-// without escapes, with and without another escape behind it, a '+' in both modes, and malformed
-// escapes in every place either loop reads them.
+// Test_AppendUnescape_Clusters covers the byte loop that takes over where escapes are close
+// together: the gap that hands over and the one that does not, its scan after a run without
+// escapes, a '+' in both modes, and malformed escapes in either loop.
 func Test_AppendUnescape_Clusters(t *testing.T) {
 	t.Parallel()
 	for _, in := range []string{

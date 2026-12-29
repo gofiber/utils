@@ -16,10 +16,9 @@ func ToUpper(b []byte) []byte {
 	return caseconv.ToUpperBytes(b)
 }
 
-// Inputs shorter than a word are converted here instead of in caseconv, because at
-// these lengths the call costs more than the table lookups. Delegating them
-// measured +65%/+60% (benchstat n=15, interleaved, Go 1.26, linux/amd64; the
-// http-get cases reproduce it).
+// Inputs shorter than a word are converted here, because at these lengths a call
+// to caseconv costs more than the table lookups (+65%/+60%, benchstat n=15,
+// interleaved, Go 1.26, linux/amd64).
 
 // UnsafeToLower converts an ASCII byte slice to lower-case in-place.
 // The passed slice content is modified and the same slice is returned.

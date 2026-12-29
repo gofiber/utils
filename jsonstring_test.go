@@ -202,10 +202,9 @@ func Test_AppendJSONString_EveryRuneShape(t *testing.T) {
 	}
 }
 
-// AppendJSONString only sends appendJSONShort ASCII under 8 bytes with something to escape, and
-// anything under 4 bytes that is not plain. It still has to be right for whatever it gets, so
-// this tests every shape of rune and every escape in up to 7 bytes, behind a quote, with room
-// for none, some and all of the result.
+// appendJSONShort has to be right for any short input, even one that AppendJSONString would not
+// send it: every shape of rune and every escape in up to 7 bytes, behind a quote, with room for
+// none, some and all of the result.
 func Test_AppendJSONString_ShortLoop(t *testing.T) {
 	t.Parallel()
 	pieces := []string{

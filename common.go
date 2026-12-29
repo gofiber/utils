@@ -48,8 +48,8 @@ func UUID() string {
 	return UUIDv4()
 }
 
-// GenerateSecureToken returns a cryptographically secure random token of length bytes. The
-// result is base64.RawURLEncoding text, so it is longer than length. A length <= 0 means
+// GenerateSecureToken returns a cryptographically secure random token of length bytes as
+// base64.RawURLEncoding text, so the result is longer than length. A length <= 0 means
 // 32 bytes. There is no upper limit, so cap a length that comes from outside. If the random
 // source fails, the program ends.
 func GenerateSecureToken(length int) string {
@@ -113,18 +113,14 @@ func IncrementIPRange(ip net.IP) {
 	}
 }
 
-// ConvertToBytes returns the size in bytes of a human-readable string such as 42kb, 42M or 1.5e3K.
+// ConvertToBytes returns the size in bytes of a human-readable string such as 42kb, 42M or 1.5e3K,
+// rounded down and capped at math.MaxInt. A missing, negative or malformed number gives 0.
 //
-// The first letter after the number picks the unit, and the rest is ignored except for the 'i'
-// described below. The letters k, m, g, t and p work in either case. An e needs a b or i after
-// it, as in EB, because a bare E is an exponent. Any other letter means bytes.
-//
-// Units are powers of 1000 (42k = 42000). An 'i' right after the letter makes them powers of 1024
-// (42Ki = 43008), as in Ki and KiB but not in kilobytes. ByteSize writes 1024 bytes as 1KB, which
-// reads back here as 1000.
-//
-// The result is rounded down and capped at math.MaxInt. A missing, negative or
-// malformed number gives 0.
+// The first letter after the number picks the unit, in either case: k, m, g, t, p, or e if a b or
+// i follows, because a bare e is an exponent. Any other letter means bytes, and the rest of the
+// word is ignored. Units are powers of 1000 (42k = 42000). An 'i' right after the letter makes
+// them powers of 1024 (42Ki = 43008), but not the one in kilobytes. ByteSize writes 1024 bytes as
+// 1KB, which reads back here as 1000.
 func ConvertToBytes(humanReadableString string) int {
 	strLen := len(humanReadableString)
 	if strLen == 0 {

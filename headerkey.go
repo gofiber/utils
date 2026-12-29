@@ -31,13 +31,9 @@ func buildHeaderTokenTable() [256]bool {
 
 // CanonicalHeaderKey returns the canonical form of the HTTP header key: the first
 // letter and any letter after a hyphen in upper case, the rest in lower case. The
-// output is byte-identical to net/http.CanonicalHeaderKey, which also returns a
-// key unchanged if any of its bytes is outside the header token alphabet.
-//
-// Unlike the stdlib, it accepts byte slices as well as strings and allocates
-// only when the key needs rewriting. A key that is already canonical, as most
-// are on receive paths, is checked a word at a time and returned as is, without
-// the stdlib's cache lookup.
+// output is byte-identical to net/http.CanonicalHeaderKey, which also returns a key
+// unchanged if any of its bytes is outside the header token alphabet. It accepts
+// byte slices as well as strings and allocates only when the key needs rewriting.
 func CanonicalHeaderKey[S byteSeq](key S) S {
 	n := len(key)
 	if n < 4 {

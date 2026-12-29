@@ -15,14 +15,12 @@ const WordLen = swar.WordLen
 
 // ToLowerFrom returns a lower-cased copy of src, which must have at least WordLen bytes.
 // Conversion starts at first, which must be in [0, len(src)) and not above the index of the first
-// byte to convert (see FirstUpperIndex). A larger one silently mis-converts. A smaller one is safe
-// and only converts bytes that a plain copy would do. src is only read, so it may alias a string.
+// byte to convert (see FirstUpperIndex). A larger one silently mis-converts. src is only read, so
+// it may alias a string.
 //
-// The words are assembled from their bytes and swar.ToLowerWord is written out, so that every
-// line of the loop computes what it stores. A line that only calls inlined helpers, such as
-// PutUint64(d, ToLowerWord(Uint64(s))), leaves a one-byte no-op for each of the three calls.
-// That makes twelve per round of four words, close enough together for the loop's speed to
-// depend on the address the function was linked at.
+// The words are assembled from their bytes and swar.ToLowerWord is written out. Calls of inlined
+// helpers would leave twelve one-byte no-ops per round of four words (see upperBits), enough for
+// the loop's speed to depend on the address the function was linked at.
 func ToLowerFrom(src []byte, first int) []byte {
 	const (
 		ge = (0x80 - 'A') * swar.Ones

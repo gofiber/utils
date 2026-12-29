@@ -393,10 +393,9 @@ func Test_ByteSize_Model(t *testing.T) {
 	}
 }
 
-// Test_ByteSize_AllocatesItsLength is not parallel, because it reads the allocation counters
-// and anything else that allocates moves them too. For the same reason each figure is the
-// lowest of several windows. A result must cost what a string of its length costs. That cost
-// is measured, because the race detector rounds small allocations up.
+// Test_ByteSize_AllocatesItsLength is not parallel, because anything else that allocates moves
+// the counters it reads. For the same reason each figure is the lowest of several windows. The
+// expected cost is measured, because the race detector rounds small allocations up.
 func Test_ByteSize_AllocatesItsLength(t *testing.T) {
 	const runs, windows = 1024, 5
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))

@@ -97,10 +97,9 @@ func digits8(n uint32) uint64 {
 	return q | (y-q*10)<<8                     // lane%10 into the upper byte
 }
 
-// digitsBuf is the buffer uintToBuf fills. The zero-size field puts it on a word boundary,
-// because the lane groups are stored and copied out as words. A plain byte array can land off
-// a boundary, next to the function's byte-sized locals, which costs AppendInt 7% (benchstat,
-// Go 1.26, linux/amd64).
+// digitsBuf is the buffer uintToBuf fills. The zero-size field aligns it to a word, because
+// the lane groups are stored and copied out as words. A plain byte array can be unaligned,
+// which costs AppendInt 7% (benchstat, Go 1.26, linux/amd64).
 type digitsBuf struct {
 	_ [0]uint64
 	b [digitsBufLen]byte
@@ -144,15 +143,11 @@ func uint32ToBuf(buf *[16]byte, n uint32) int {
 	return bits.TrailingZeros64(z) >> 3
 }
 
-// FormatUint formats a uint64 as a decimal string. It is faster than
-// strconv.FormatUint for most inputs.
+// FormatUint formats a uint64 as a decimal string, faster than strconv.FormatUint for most
+// inputs. Values below 1000 do not allocate: every call returns the same shared string, so
+// never write to it through an unsafe view such as UnsafeBytes.
 //
-// Values below 1000 do not allocate. Every call returns the same shared string, and from 100
-// on that string is part of the program's read-only data, so never write to it through an
-// unsafe view such as UnsafeBytes.
-//
-// The function itself only tests for those values, which keeps it small enough to inline. They
-// cost the caller a compare and a load, with no call.
+// It only tests for those values itself, which keeps it small enough to inline.
 func FormatUint(n uint64) string {
 	if n < 1000 {
 		return smallSigned[n+smallBias]
@@ -160,11 +155,9 @@ func FormatUint(n uint64) string {
 	return formatUintRest(n)
 }
 
-// formatUintRest is FormatUint from 1000 on. Left alone, the compiler would inline it into
-// FormatUint, which would then be too large to inline into its own callers.
-//
-// Up to eight digits fit one lane group, written here into a single word. uintToBuf would
-// test for that case again and need a buffer of three.
+// formatUintRest is FormatUint from 1000 on. Inlined, it would make FormatUint too large
+// to inline into its own callers. It writes up to eight digits as a single word, without
+// uintToBuf's buffer of three.
 //
 //go:noinline
 func formatUintRest(n uint64) string {
@@ -179,12 +172,8 @@ func formatUintRest(n uint64) string {
 	return string(buf.b[i:])
 }
 
-// FormatInt formats an int64 as a decimal string. It is faster than
-// strconv.FormatInt for most inputs.
-//
-// Values from -99 to 999 do not allocate. They come from the same shared strings as in
-// FormatUint, so never write to those either. One compare covers all of them, and the
-// function inlines the same way.
+// FormatInt formats an int64 as a decimal string, faster than strconv.FormatInt for most
+// inputs. Values from -99 to 999 do not allocate and return shared strings, as in FormatUint.
 func FormatInt(n int64) string {
 	if i := uint64(n) + smallBias; i < uint64(len(smallSigned)) {
 		return smallSigned[i]
@@ -394,10 +383,9 @@ func AppendInt(dst []byte, n int64) []byte {
 	}
 	l := len(dst)
 	if l >= cap(dst) {
-		// No room for the sign. Appending it alone would grow dst, to as little as 8 bytes, and
-		// the digits would then grow it a second time. The test uses >= so that the compiler
-		// knows the sign fits below and drops its own check there, which makes this one free
-		// for a dst with room.
+		// No room for the sign. Appending it alone would grow dst, and the digits would then
+		// grow it a second time. The test uses >= so that the compiler knows the sign fits
+		// below and drops its own check there.
 		return appendIntGrow(dst, u)
 	}
 	// Reserve the sign's byte now and write it once it is known which array holds the result.
@@ -407,10 +395,9 @@ func AppendInt(dst []byte, n int64) []byte {
 	return dst
 }
 
-// appendUintLong is AppendUint from 10000 on, so five digits or more. If dst has room, the lane
-// groups are stored straight into it as two or three overlapping words that stay inside the
-// result. No byte behind the result is written, and there is no buffer to copy from at a length
-// only known at run time. If dst has to grow, appendUintGrow takes over.
+// appendUintLong is AppendUint from 10000 on. If dst has room, the lane groups are stored
+// straight into it as two or three overlapping words, and no byte behind the result is written.
+// If dst has to grow, appendUintGrow takes over.
 func appendUintLong(dst []byte, n uint64) []byte {
 	l := len(dst)
 	if n < digitsGroup {
@@ -471,8 +458,7 @@ func appendUintGrow(dst []byte, n uint64) []byte {
 }
 
 // appendIntGrow is AppendInt for a full dst and a negative value of five digits or more with
-// magnitude n. The sign and the digits go through the buffer together, so a single append
-// grows dst for both.
+// magnitude n. The sign and the digits go through the buffer together, so that dst grows once.
 //
 //go:noinline
 func appendIntGrow(dst []byte, n uint64) []byte {

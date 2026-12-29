@@ -14,10 +14,7 @@ import (
 )
 
 // Test_CaseFold_Randomized cross-checks utils.EqualFold and the bytes/strings
-// converters against the stdlib and a scalar ASCII fold over random inputs. The
-// other folding helpers live in search_test.go and headerkey_test.go. EqualFold
-// is built on swar instead of internal/caseconv, so its assertions here and in
-// byteseq_test.go are the only ones that compare it with strings.EqualFold.
+// converters against the stdlib and a scalar ASCII fold over random inputs.
 func Test_CaseFold_Randomized(t *testing.T) {
 	t.Parallel()
 	rng := rand.New(rand.NewSource(42)) //nolint:gosec // deterministic test data

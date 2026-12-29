@@ -26,10 +26,9 @@ func Get(t testing.TB) []byte {
 	}
 	once.Do(func() {
 		buf = make([]byte, math.MaxInt32)
-		// The slice takes half of a 32-bit address space and is never freed. At its usual pace
+		// The slice takes half of a 32-bit address space and is never freed. Without the limit,
 		// the collector may let the heap double before the next cycle, which would use up all of
-		// it. The limit makes it collect in time, whatever later tests allocate. A lower limit
-		// that is already set, for example by GOMEMLIMIT, stays.
+		// it. A lower limit that is already set, for example by GOMEMLIMIT, stays.
 		debug.SetMemoryLimit(min(debug.SetMemoryLimit(-1), math.MaxInt32+1<<30))
 	})
 	return buf

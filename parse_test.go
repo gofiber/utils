@@ -947,13 +947,9 @@ func Test_ParseInt8_ParseUint8_EdgeCases(t *testing.T) {
 	require.Error(t, err)
 }
 
-// The tests below cover the 8-digit SWAR parse step in ParseUint/ParseInt.
-//
-// A SWAR pre-check for IsIPv4/IsIPv6 was prototyped as well and dropped. It
-// lost on every shape (+10% to +49%), because the scalar octet parse still has
-// to run after the word checks on <= 15-byte inputs. ParseUint won -16% to -27%
-// at 8+ digits with a one-branch cost on 1-digit inputs. The raw comparison is
-// in the commit message that introduced it.
+// The tests below cover the 8-digit SWAR parse step in ParseUint/ParseInt. The
+// same idea for IsIPv4/IsIPv6 was tried and dropped: it lost on every shape (+10%
+// to +49%), because the scalar octet parse still has to run after the word checks.
 
 func Test_Parse8Digits_And_IsEightDigits(t *testing.T) {
 	t.Parallel()

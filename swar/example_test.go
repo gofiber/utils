@@ -45,14 +45,10 @@ func ExampleZeroLanes() {
 }
 
 // ExampleZeroLanes_blockScan shows the multi-word variant of the first-match
-// scan: compute each word's mask independently, test their OR once per block,
-// and check the lower word first. This is safe because a ZeroLanes mask is zero
-// iff its word has no match, and its lowest set lane is exact. If only the
-// second word matched, its first set lane is still the true first match.
-//
-// Exact masks (MatchByteMask, MatchRangeMask) can be combined the same way.
-// Blocks can also be wider (four words per branch is common for long inputs),
-// with one more `if` per extra word to find the match.
+// scan: compute each word's mask, test their OR once per block, and check the
+// lower word first. This is safe because a ZeroLanes mask is zero iff its word
+// has no match, and its lowest set lane is exact. Exact masks (MatchByteMask,
+// MatchRangeMask) can be combined the same way, and blocks can be wider.
 func ExampleZeroLanes_blockScan() {
 	indexByte := func(s string, c byte) int {
 		needle := swar.Broadcast(c)

@@ -9,18 +9,17 @@ import (
 	"slices"
 )
 
-// Walk walks the filesystem rooted at root in lexical order, calling walkFn for each file or
-// directory, including root. It mirrors filepath.Walk, so walkFn has to return filepath.SkipDir and
-// filepath.SkipAll as they are, not wrapped.
+// Walk is filepath.Walk over an http.FileSystem. walkFn has to return filepath.SkipDir and
+// filepath.SkipAll as they are, not wrapped. fs and walkFn must not be nil, and a Stat has to return
+// a FileInfo or an error.
 //
-// http.FileSystem has no Lstat, so Walk stats an entry by opening it and lists a directory with
-// Readdir. An entry that cannot be opened for stat is reported with a nil FileInfo and the open
-// error. A directory whose listing fails is reported with its FileInfo and the listing error.
+// Walk stats an entry by opening it, so a named pipe can block it. An entry that cannot be opened is
+// reported with a nil FileInfo and the open error, and a directory whose listing fails with its
+// FileInfo and the listing error.
 //
 // Unlike filepath.Walk, Walk follows symbolic links and, over http.Dir, never reports one. A link to
 // an ancestor repeats the tree until ELOOP, and a link that leaves the tree is walked too, so check
-// paths against root before serving them. Opening a named pipe can block the walk. fs and walkFn
-// must not be nil, and a Stat that returns neither a FileInfo nor an error causes a panic.
+// paths against root before serving them.
 func Walk(fs http.FileSystem, root string, walkFn filepath.WalkFunc) error {
 	info, err := stat(fs, root)
 	if err != nil {

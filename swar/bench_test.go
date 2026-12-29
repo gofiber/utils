@@ -10,14 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The benchmarks below compare the SWAR primitives with their stdlib
-// counterparts, using the fiber-vs-default sub-run naming shared with the
-// strings and bytes packages.
-//
-// The primitives are building blocks, while a stdlib function does a whole
-// scan. So each benchmark measures the canonical loop built from them (see the
-// examples) instead of a bare primitive call. Test_BenchLoops_MatchStdlib
-// checks those loops against the stdlib results.
+// The benchmarks below compare the canonical loops built from the SWAR
+// primitives (see the examples) with their stdlib counterparts, using the
+// fiber-vs-default sub-run naming shared with the strings and bytes packages.
+// Test_BenchLoops_MatchStdlib checks those loops against the stdlib results.
 
 // swarIndexByte is ExampleZeroLanes' canonical first-match scan: broadcast
 // once, scan full words, and finish 8+ byte inputs with one overlapping word.

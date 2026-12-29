@@ -27,14 +27,12 @@ func buildJSONSafeTable() [256]bool {
 	return t
 }
 
-// AppendJSONString appends s to dst as a double-quoted JSON string. '<', '>' and '&' become
-// \u00XX, U+2028 and U+2029 are escaped, and each invalid UTF-8 byte becomes the six characters
-// \ufffd. The output is byte-identical to json.Marshal of s through Go 1.26. From Go 1.27, Marshal
-// writes a raw U+FFFD for an invalid byte instead; both decode to the same string.
+// AppendJSONString appends s to dst as a double-quoted JSON string. '<', '>', '&', U+2028 and
+// U+2029 are escaped, and each invalid UTF-8 byte becomes the escape \ufffd. The output is
+// byte-identical to json.Marshal of s through Go 1.26. From Go 1.27, Marshal writes a raw U+FFFD
+// for an invalid byte instead; both decode to the same string.
 //
-// dst must not alias s. If s has 7 bytes or more and dst cannot hold it with its quotes, dst grows
-// once to fit them, and then for any escapes as append does. If dst has room for the result,
-// nothing is written behind it.
+// dst must not alias s. If dst has room for the result, nothing is written behind it.
 func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 	bs := unsafeconv.Bytes(s)
 	n := len(bs)
@@ -42,10 +40,9 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 	i := 0
 	if n < 16 {
 		// Under 16 bytes, like keys and many values, the input is one or two words, read as
-		// overlapping windows. If nothing needs escaping, the same words are stored behind the
-		// opening quote, followed by the closing one, with no append and no call to copy them.
-		// appendJSONShort takes ASCII under 8 bytes with something to escape, and anything under
-		// 4 bytes that is not plain, one byte at a time.
+		// overlapping windows. If nothing needs escaping, the same words are stored between the
+		// quotes, with no append and no copy. appendJSONShort takes the rest under 4 bytes, and
+		// ASCII under 8, one byte at a time.
 		if n > 6 {
 			// append allocates at least 8 bytes, which hold 6 and their quotes, so Grow can only
 			// save an allocation above that.
@@ -163,10 +160,8 @@ escape:
 				return append(dst, '"')
 			}
 		} else {
-			// Read a run of bytes >= 0x80 rune by rune, without a scan or a call for each. The
-			// bytes alone show whether a rune is well formed and whether it is one of the two
-			// that are escaped. Anything else is not a rune, and its first byte becomes \ufffd,
-			// as every byte does where utf8.DecodeRune finds no rune.
+			// Read a run of bytes >= 0x80 rune by rune, without a scan or a call for each. A byte
+			// that starts no well-formed rune becomes \ufffd, as it does for utf8.DecodeRune.
 			for {
 				switch {
 				case c >= 0xC2 && c <= 0xDF && i+1 < n && bs[i+1]&0xC0 == 0x80:
@@ -236,10 +231,8 @@ escape:
 }
 
 // appendJSONShort appends an s under 8 bytes that is not plain ASCII, and the closing quote, to
-// a dst that ends with the opening quote. It appends one byte or rune at a time. For so few
-// bytes that is cheaper than the calls that copy each stretch between two escapes, and dst
-// grows the same way. AppendJSONString uses it for ASCII with something to escape and for
-// anything under 4 bytes that is not plain.
+// a dst that ends with the opening quote. For so few bytes, one byte or rune at a time is
+// cheaper than a call to copy each stretch between two escapes.
 func appendJSONShort(dst, s []byte) []byte {
 	for i := 0; i < len(s); i++ {
 		c := s[i]

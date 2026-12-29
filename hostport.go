@@ -60,10 +60,9 @@ func SplitHostPort[S byteSeq](hostport S) (host, port S, ok bool) { //nolint:non
 	return hostport[j:hostEnd], hostport[i+1:], true
 }
 
-// hostPortWordMax is the longest input the word pass takes. Longer ones go to the IndexByte
-// scans, which are vectorized and win on a long valid host:port. The two are about level at 40
-// and 48 bytes (-4% and +8%, neither significant). After that the word pass costs 18% more at
-// 56 bytes, 123% at 128 and 214% at 255 (benchstat, ten layouts, Go 1.26, Xeon 2.1 GHz).
+// hostPortWordMax is the longest input the word pass takes. On longer ones the vectorized
+// IndexByte scans win. The two are about level at 40 and 48 bytes, and the word pass costs 18%
+// more at 56 bytes and 123% more at 128 (benchstat, ten layouts, Go 1.26, Xeon 2.1 GHz).
 const hostPortWordMax = 40
 
 // hostPortLanes flags the lanes of w that hold a ':', a '[' or a ']'. Every lane is exact. Its
