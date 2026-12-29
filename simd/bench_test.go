@@ -408,20 +408,27 @@ func Benchmark_CRC32(b *testing.B) {
 	}
 }
 
+// benchInputs returns benchData of sizes[0] to sizes[1] bytes, and what to call it. Short inputs change their length from
+// one to the next, as names, tokens and paths do: a byte loop over inputs of one length gains several nanoseconds from
+// the branch predictor.
+func benchInputs(sizes [2]int) (name string, inputs [][]byte) { //nolint:nonamedreturns // the pair reads better named
+	name, data := benchName(sizes[1]), benchData(sizes[1])
+	if sizes[0] < sizes[1] {
+		name = strconv.Itoa(sizes[0]) + "to" + name
+	}
+	inputs = make([][]byte, 4096)
+	for i, dice := range fill(len(inputs), 1) {
+		inputs[i] = data[:sizes[0]+int(dice)%(sizes[1]-sizes[0]+1)]
+	}
+	return name, inputs
+}
+
 // Benchmark_ByteSet scans for a byte outside the characters of an RFC 9110 token, which the inputs
-// never have. Short ones change their length from one to the next, as names and tokens do: a byte
-// loop over inputs of one length gains several nanoseconds from the branch predictor.
+// never have.
 func Benchmark_ByteSet(b *testing.B) {
 	set := NewByteSet(func(c byte) bool { return isWordChar(c) || strings.IndexByte("!#$%&'*+-.^`|~", c) >= 0 })
 	for _, sizes := range [][2]int{{1, 7}, {8, 15}, {16, 31}, {64, 64}, {512, 512}, {4096, 4096}} {
-		name, data := benchName(sizes[1]), benchData(sizes[1])
-		if sizes[0] < sizes[1] {
-			name = strconv.Itoa(sizes[0]) + "to" + name
-		}
-		var inputs [4096][]byte
-		for i, dice := range fill(len(inputs), 1) {
-			inputs[i] = data[:sizes[0]+int(dice)%(sizes[1]-sizes[0]+1)]
-		}
+		name, inputs := benchInputs(sizes)
 		for _, leg := range []struct {
 			index func(p []byte) int
 			name  string
@@ -433,6 +440,30 @@ func Benchmark_ByteSet(b *testing.B) {
 				b.ReportAllocs()
 				for i := range b.N {
 					if leg.index(inputs[i%len(inputs)]) != -1 {
+						b.Fatal("unexpected match")
+					}
+				}
+			})
+		}
+	}
+}
+
+// Benchmark_CopyLowerMask pairs the kernel with the word loop behind it.
+func Benchmark_CopyLowerMask(b *testing.B) {
+	for _, sizes := range [][2]int{{1, 7}, {8, 15}, {16, 31}, {32, 64}, {512, 512}} {
+		name, inputs := benchInputs(sizes)
+		dst, lower := make([]byte, sizes[1]), make([]byte, sizes[1])
+		for _, leg := range []struct {
+			run  func(dst, lower, src []byte, c byte) uint64
+			name string
+		}{
+			{name: "simd", run: CopyLowerMask},
+			{name: "scalar", run: copyLowerMaskGeneric},
+		} {
+			b.Run(name+"/"+leg.name, func(b *testing.B) {
+				b.ReportAllocs()
+				for i := range b.N {
+					if leg.run(dst, lower, inputs[i%len(inputs)], '/') != 0 {
 						b.Fatal("unexpected match")
 					}
 				}

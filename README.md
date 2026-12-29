@@ -1620,6 +1620,37 @@ Medians of ten runs on an Intel Xeon @ 2.10GHz:
 `go test ./simd -run='^$' -bench='^Benchmark_CRC32$' -count=10` reproduces
 them.
 
+### Copy, lower case and positions in one pass
+
+`simd.CopyLowerMask` copies its input, writes it a second time with the ASCII
+letters in lower case, and returns where a byte occurs in the first 64 as a
+bitmap. A router gets from one pass over a request path the path it keeps, the
+form it matches, and the slashes both are cut at.
+
+```go
+path, lower := make([]byte, len(target)), make([]byte, len(target))
+slashes := simd.CopyLowerMask(path, lower, target, '/')
+
+for ; slashes != 0; slashes &= slashes - 1 {
+	start := bits.TrailingZeros64(slashes) + 1 // of a segment
+	// ...
+}
+```
+
+The kernels keep to SSE2 and NEON, which every amd64 and arm64 CPU has, so
+they are not gated on `simd.Accelerated`, and they take inputs of any length.
+From 4 to 64 bytes there is no loop, only overlapping loads. On amd64, medians of
+12 runs of `Benchmark_CopyLowerMask` over three link layouts on an Intel Xeon @
+2.10GHz; on arm64, a single run of the benchmark job:
+
+| Input | amd64, word loop | `simd.CopyLowerMask` | arm64, word loop | `simd.CopyLowerMask` |
+|---|---|---|---|---|
+| 1 to 7 B | 14.7 ns | 8.0 ns | 14.2 ns | 8.6 ns |
+| 8 to 15 B | 8.7 ns | 5.8 ns | 9.5 ns | 8.8 ns |
+| 16 to 31 B | 16.3 ns | 6.0 ns | 16.3 ns | 8.9 ns |
+| 32 to 64 B | 25.8 ns | 7.6 ns | 26.0 ns | 12.3 ns |
+| 512 B | 175 ns | 24.5 ns | 186 ns | 40.1 ns |
+
 ### Benchmarks
 
 Because the AVX2 kernels only engage on amd64, their benchmark numbers are
@@ -1813,6 +1844,16 @@ Benchmark_ByteSet/512B/simd-4                                      54137395    2
 Benchmark_ByteSet/512B/scalar-4                                     6417440    182.1  ns/op     0  B/op   0  allocs/op
 Benchmark_ByteSet/4096B/simd-4                                      8123701    147.8  ns/op     0  B/op   0  allocs/op
 Benchmark_ByteSet/4096B/scalar-4                                     910060     1307  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/1to7B/simd-4                              162021237    7.743  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/1to7B/scalar-4                             76625186    14.86  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/8to15B/simd-4                             204770994    5.871  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/8to15B/scalar-4                           136784533    8.793  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/16to31B/simd-4                            197296598    6.100  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/16to31B/scalar-4                           69099116    16.35  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/32to64B/simd-4                            157751919    7.644  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/32to64B/scalar-4                           44778812    26.75  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/512B/simd-4                                45712048    25.39  ns/op     0  B/op   0  allocs/op
+Benchmark_CopyLowerMask/512B/scalar-4                               6315241    176.9  ns/op     0  B/op   0  allocs/op
 ```
 
 <!-- skip-docs -->

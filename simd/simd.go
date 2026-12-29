@@ -35,6 +35,10 @@
 // polynomial, folding with carry-less multiplication on amd64 and arm64,
 // where neither AVX2 nor Accelerated matters.
 //
+// CopyLowerMask does more than search: it copies its input, also in lower case,
+// and marks one byte of it on the way. Its kernels keep to SSE2 and NEON, so
+// Accelerated does not matter for it either.
+//
 // Unlike the top-level utils helpers, this package operates on []byte only —
 // it is the raw engine underneath the generic helpers. Callers holding a
 // string can use the top-level generic functions instead of converting.
@@ -56,7 +60,7 @@ const MinLen = 32
 // Accelerated reports whether the AVX2 assembly kernels are in use on this
 // CPU. When false, all functions use portable fallback implementations, except
 // for the NEON kernels of Memchr2, Memchr3, MemchrPair, and ByteSet on arm64 and
-// for CRC32.
+// for CRC32 and CopyLowerMask.
 func Accelerated() bool {
 	return hasAVX2
 }
