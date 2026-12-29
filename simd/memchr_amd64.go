@@ -6,13 +6,7 @@
 
 package simd
 
-// Assembly kernels implemented in memchr_amd64.s. Each takes four 32-byte AVX2
-// vectors per iteration and ORs their match masks, so a 128-byte block needs
-// one extraction and one branch. A 32-byte loop takes the remainder, and an
-// overlapping rescan finishes the last 1-31 positions. For that, memchr2 and
-// memchr3 reload one 32-byte vector ending at the buffer end. memchrPair
-// reloads both of its windows: the byte1 side ends at len-offset and the byte2
-// side at the buffer end.
+// Assembly kernels implemented in memchr_amd64.s, which describes them. They take any length.
 //
 //go:noescape
 func memchr2AVX2(haystack []byte, needle1, needle2 byte) int

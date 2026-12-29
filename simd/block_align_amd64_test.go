@@ -13,23 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The block loops are placed by BLOCKALIGN / BLOCKALIGN_LONG
-// (block_align_amd64.h) so that none of their macro-fused compare-and-branch
-// pairs crosses or ends on a 32-byte boundary. The JCC erratum mitigation on
-// Skylake-derived cores punishes that with a decoded-uop-cache miss per
-// iteration. This test reads each kernel's machine code out of the running
-// binary and checks it, so a kernel edit that moves a branch onto a boundary
-// fails here instead of silently costing throughput. The log lines give each
-// pair's position relative to the loop head, which is what you need to choose
-// an offset that fits.
+// This test reads each kernel's machine code out of the running binary and
+// checks that no fused compare-and-branch pair of its block loop crosses or
+// ends on a 32-byte boundary; see block_align_amd64.h. The log gives each
+// pair's position relative to the loop head, for choosing an offset that fits.
 //
-// The kernels are ABI0 assembly, so a Go func value points at the ABIInternal
-// wrapper the linker generates, and the wrapper's first CALL leads to the
-// kernel body. The body's block loop starts at the first non-NOP after the
-// macro's nine-byte NOPs, and ends at the backward CMPQ SI, R11 / JBE. Every
-// branch in between is one of the pairs in fusedPairs, matched on its exact
-// encoding. There is no instruction decoding here, so a kernel that introduces
-// a branch of a new shape must add its encoding to the list.
+// A Go func value points at the ABIInternal wrapper of an ABI0 kernel, whose
+// first CALL leads to the kernel body. The block loop starts at the first
+// non-NOP after the macro's nine-byte NOPs and ends at the backward CMPQ SI,
+// R11 / JBE. Branches are matched on their exact encoding, so a kernel with a
+// branch of a new shape must add it to fusedPairs.
 
 // blockLoopKernels maps each kernel with a BLOCKALIGN block loop to its
 // Go declaration.

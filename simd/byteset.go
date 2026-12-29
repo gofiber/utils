@@ -3,9 +3,9 @@ package simd
 // ByteSet is a set of byte values to scan for, such as the characters that a grammar allows in a
 // token. Make one with NewByteSet and keep it. It is safe for concurrent use.
 //
-// With AVX2 or NEON, Index and IndexNot scan 32 bytes per step from 8 bytes on, whatever the set.
-// Shorter inputs, and other CPUs, go one byte at a time. A step costs the same wherever in it the
-// scan ends, so if most scans end within a few bytes, a loop over a table is faster.
+// With AVX2 or NEON, inputs of 8 bytes or more are scanned 32 bytes per step, whatever
+// the set. Others go one byte at a time. If most scans end within a few bytes, a loop
+// over a table is faster.
 type ByteSet struct {
 	// rows is member in the form the kernels look up. The low four bits of a byte select an entry
 	// and the high four select a bit in it. Bytes below 0x80 use the first 16 entries and the

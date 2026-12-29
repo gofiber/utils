@@ -6,11 +6,8 @@
 
 package simd
 
-// The ASCII kernels are implemented in ascii_amd64.s. A byte is non-ASCII
-// exactly when its high bit is set, and VPMOVMSKB gathers that bit for 32 bytes
-// at a time. All three kernels process four vectors per iteration. Each one
-// bounds its own vector loops and finishes short remainders itself, so callers
-// have no length precondition to uphold.
+// The ASCII kernels are in ascii_amd64.s. They take any length: each one bounds
+// its own vector loops and finishes short remainders itself.
 //
 //go:noescape
 func isASCIIAVX2(data []byte) bool
@@ -38,12 +35,9 @@ func firstNonASCIIImpl(data []byte) int {
 	return firstNonASCIIGeneric(data)
 }
 
-// countNonASCIIImpl dispatches like isASCIIImpl, with the extra POPCNT check its
-// kernel needs. The kernel counts its own sub-vector remainder. Handing that to
-// countNonASCIIGeneric would cost a second non-inlinable call even when the
-// remainder is empty, enough to put this scan behind its own SWAR fallback at
-// MinLen (11.3ns vs 8.8ns at 32B). Without that call the two are level at 32B and
-// the kernel pulls ahead from 64B up, so MinLen can stay the shared threshold.
+// countNonASCIIImpl dispatches like isASCIIImpl, plus the POPCNT check its kernel
+// needs. The kernel counts its own remainder, because a second call for it would
+// put this scan behind its own fallback at MinLen (11.3ns vs 8.8ns at 32B).
 func countNonASCIIImpl(data []byte) int {
 	if hasAVX2 && hasPOPCNT && len(data) >= MinLen {
 		return countNonASCIIAVX2(data)

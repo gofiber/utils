@@ -6,9 +6,7 @@
 
 package simd
 
-// memchrDigitAVX2 is implemented in memchr_digit_amd64.s. It finds bytes in
-// ['0','9'] with one biased VPADDB and one signed VPCMPGTB per vector, four
-// 32-byte vectors per iteration.
+// memchrDigitAVX2 is implemented in memchr_digit_amd64.s. It takes any length.
 //
 //go:noescape
 func memchrDigitAVX2(haystack []byte) int

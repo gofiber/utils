@@ -3,11 +3,10 @@
 #include "textflag.h"
 #include "block_align_amd64.h"
 
-// OUTSIDE leaves 0xFF in the lanes of v whose byte is not in the set, and 0 in the others. A byte is
-// in the set if the entry for its low four bits has the bit for its high four bits set. There are
-// two tables of entries, one for the bytes below 0x80 and one for the rest. VPSHUFB gives 0 for an
-// index with the top bit set, so each table only answers for its own half, and flipping that bit
-// selects the other one.
+// OUTSIDE leaves 0xFF in the lanes of v whose byte is not in the set, and 0 in the others. The low
+// four bits of a byte select an entry and the high four a bit in it. VPSHUFB gives 0 for an index
+// with the top bit set, so one table answers for the bytes below 0x80 and the other, with that bit
+// flipped, for the rest.
 //
 // Y0 and Y1 are the tables, Y2 the bits, Y3 0x0F and Y4 0x80 in every lane, Y5 zero.
 #define OUTSIDE(v) \

@@ -1,12 +1,8 @@
 // Adapted from the coregex project, https://github.com/coregx/coregex
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
-// Modified:
-//   - VEX-encoded VMOVD/VMOVQ replace the legacy-SSE MOVD/MOVQ register moves,
-//     to avoid AVX-SSE transition penalties on Intel CPUs.
-//   - One overlapping vector at the buffer end replaces the scalar tail loop,
-//     for the MinLen+ inputs the Go dispatch guarantees.
-//   - A 4x unrolled 128-byte block replaces the 32-byte main loop.
+// Modified: VEX-encoded register moves to avoid AVX-SSE transition penalties, a 4x
+// unrolled 128-byte block loop, and an overlapping vector instead of the scalar tail.
 
 //go:build amd64
 
@@ -18,41 +14,17 @@
 //
 //	Y0 = [0x46 x 32] (0x7F - '9')   Y1 = [0x75 x 32] ('0' + 0x46 - 1)
 //
-// A range test needs only one compare if the range is first slid up against the
-// signed maximum. Adding 0x46 maps '0'..'9' onto 0x76..0x7F, the ten largest
-// positive int8 values, so a signed "> 0x75" is exact for every byte value.
-// Bytes above '9' land in 0x80..0xFF and read as negative, bytes below '0' stay
-// at or under 0x75, and bytes from 0xBA up wrap around to 0x00..0x45, still
-// under the threshold. That is two vector ops and one scratch register per
-// vector. The form with two compares (> 0x2F, then not > 0x39, combined with
-// VPANDN) costs three ops and two scratch registers.
+// Adding 0x46 moves '0'..'9' onto 0x76..0x7F, the largest positive int8 values, so
+// one signed compare with 0x75 is exact. Bytes above '9' turn negative, bytes below
+// '0' stay at or under 0x75, and bytes from 0xBA up wrap around to 0x00..0x45.
 #define DIGITS(src, dst, t0) \
 	VPADDB   Y0, src, t0; \
 	VPCMPGTB Y1, t0, dst
 
 // func memchrDigitAVX2(haystack []byte) int
 //
-// AVX2 implementation of digit search that finds the first ASCII digit [0-9].
-//
-// Algorithm for range check [0-9] (bytes 0x30-0x39):
-//  1. Broadcast the 0x46 bias and the 0x75 threshold to YMM registers
-//  2. Load 32 bytes from haystack
-//  3. VPADDB: slide the digit range up to 0x76..0x7F
-//  4. VPCMPGTB: signed compare against 0x75 (see DIGITS above)
-//  5. VPMOVMSKB: extract 32-bit mask
-//  6. BSFL: find first set bit
-//
-// The block loop runs steps 2-4 over four vectors, ORs the four masks and
-// extracts once; the (rare) hit path re-extracts the per-vector masks in
-// address order to locate the first digit.
-//
-// Parameters (FP offsets):
-//   haystack_base+0(FP)  - pointer to haystack data (8 bytes)
-//   haystack_len+8(FP)   - haystack length (8 bytes)
-//   haystack_cap+16(FP)  - haystack capacity (8 bytes, unused but part of slice)
-//   ret+24(FP)           - return value: index or -1 (8 bytes)
-//
-// Total argument frame size: 32 bytes (8+8+8+8)
+// The block loop ORs the DIGITS masks of four vectors and extracts once. The rare
+// hit path extracts them one by one in address order to find the first digit.
 TEXT ·memchrDigitAVX2(SB), NOSPLIT, $0-32
 	// Load parameters
 	MOVQ    haystack_base+0(FP), SI     // SI = haystack pointer

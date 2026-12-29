@@ -274,10 +274,8 @@ func Test_FirstNonASCII_CountNonASCII(t *testing.T) {
 		require.Equal(t, wantCount, countNonASCIIGeneric(h), "generic size %d", n)
 		require.Equal(t, wantFirst == -1, IsASCII(h), "size %d", n)
 
-		// A single non-ASCII byte at every position: the position has to
-		// survive the block loop's combined test and the per-vector
-		// re-extraction that locates it, and CountNonASCII has to find it
-		// whether it lands in the vector-aligned prefix or the SWAR tail.
+		// A single non-ASCII byte at every position: FirstNonASCII has to
+		// locate it and CountNonASCII has to count it, wherever it lands.
 		clean := make([]byte, n)
 		for i := range clean {
 			clean[i] = byte(i % 0x80)
@@ -296,12 +294,10 @@ func Test_FirstNonASCII_CountNonASCII(t *testing.T) {
 	}
 }
 
-// Test_CountNonASCII_LargeDense crosses the amd64 kernel's accumulator
-// flush boundary: it counts in vector byte lanes and must fold them into
-// wider lanes before a lane can reach 256, which only dense non-ASCII data
-// of more than 127 128-byte blocks (16256 bytes) can provoke. Every lane
-// position sees a non-ASCII byte in every vector here, so a missing or
-// late flush shows up as a count short by a multiple of 256.
+// Test_CountNonASCII_LargeDense crosses the amd64 kernel's flush boundary. Its
+// byte lanes must be folded into wider ones before they reach 256, which takes
+// dense non-ASCII data of more than 127 128-byte blocks (16256 bytes) to provoke.
+// A missing or late flush shows up as a count short by a multiple of 256.
 func Test_CountNonASCII_LargeDense(t *testing.T) {
 	t.Parallel()
 	const block = 128
@@ -542,10 +538,8 @@ func Test_SelectRareBytes(t *testing.T) {
 			require.LessOrEqual(t, ByteRank(info.Byte1), ByteRank(b), "needle %q", needle)
 		}
 		require.LessOrEqual(t, ByteRank(info.Byte1), ByteRank(info.Byte2))
-		// Any needle with two distinct values must yield distinct bytes, and
-		// Byte2 must be a rarest value among those distinct from Byte1 (ties
-		// allowed). That is the "rarest distinct second anchor" clause of the
-		// documented contract.
+		// Any needle with two distinct values must yield distinct bytes, and Byte2
+		// must be a rarest value among those distinct from Byte1 (ties allowed).
 		if bytes.Count(needle, needle[:1]) != len(needle) {
 			require.NotEqual(t, info.Byte1, info.Byte2, "needle %q", needle)
 		}
@@ -678,11 +672,9 @@ func Test_Memmem_InternalPaths(t *testing.T) {
 	late := bytes.Repeat([]byte{'z'}, 400)
 	copy(late[350:], "zzzzb")
 	checkMemmemInternal(t, late, []byte("zzzzb")) // found only after fallback
-	// Paired-path miss budget: a short needle with two distinct rare bytes
-	// over a haystack dense in false ('z','q')-at-offset-1 pairs, so
-	// memmemPaired itself must exhaust memmemMaxMisses and hand over to
-	// memmemFallback on every platform (the all-'z' needles above exercise
-	// only memmemSingle's budget).
+	// Paired-path miss budget: a short needle with two distinct rare bytes over
+	// a haystack full of false pairs, so that memmemPaired itself hands over to
+	// memmemFallback. The all-'z' needles above only exercise memmemSingle.
 	pairs := bytes.Repeat([]byte("zqf"), 100)
 	checkMemmemInternal(t, pairs, []byte("zqe")) // absent
 	pairsLate := bytes.Repeat([]byte("zqf"), 100)
@@ -690,10 +682,7 @@ func Test_Memmem_InternalPaths(t *testing.T) {
 	checkMemmemInternal(t, pairsLate, []byte("zqe")) // found only after fallback
 	// Nonzero anchor index (rare byte 'q' at needle position 2) with the match
 	// found only by the fallback. This checks that memmemFallback translates
-	// its bytes.Index-relative result back to haystack coordinates. The
-	// start-anchorIdx resume point itself is only a precaution: no match can
-	// start inside [start-anchorIdx, start), because start-1 is an anchor and
-	// anchorIdx is the rare byte's first occurrence in the needle.
+	// its bytes.Index result back to haystack coordinates.
 	h := bytes.Repeat([]byte{'q'}, 300)
 	for i := range 40 {
 		h[i*2] = 'e' // 'e' is common; 'q' stays the rare anchor everywhere
@@ -741,12 +730,9 @@ func Test_Accelerated(t *testing.T) {
 
 func Test_TestSizesCoverDispatchBoundaries(t *testing.T) {
 	t.Parallel()
-	// Guard the sweep against accidental edits: it must include sub-word,
-	// word-with-tail, exactly-one-vector, whole-and-partial 128-byte
-	// block, and beyond-crossover sizes. 129/130/200 are what exercise the
-	// kernels' block loop handing off to the 32-byte loop and then to the
-	// overlapping final window; 128 and 512 divide evenly and leave both
-	// of those untouched.
+	// Guard the sweep against accidental edits. 129, 130 and 200 go through the
+	// block loop, the 32-byte loop and the overlapping final window; 128 and
+	// 512 divide evenly and skip the last two.
 	for _, must := range []int{0, 7, 8, 31, 32, 33, 63, 64, 127, 128, 129, 130, 200, 512} {
 		require.Contains(t, testSizes, must, strconv.Itoa(must))
 	}

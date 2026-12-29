@@ -1,50 +1,24 @@
 // Adapted from the coregex project, https://github.com/coregx/coregex
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
-// Modified:
-//   - VEX-encoded VMOVD/VMOVQ replace the legacy-SSE MOVD/MOVQ register moves,
-//     to avoid AVX-SSE transition penalties on Intel CPUs.
-//   - One overlapping vector at the buffer end replaces the scalar tail loop,
-//     for the MinLen+ inputs the Go dispatch guarantees.
-//   - A 4x unrolled 128-byte block replaces the 32-byte main loop.
-//   - firstNonASCIIAVX2 and countNonASCIIAVX2 are new, so the locating and
-//     counting scans no longer have to fall back to SWAR words on amd64. The
-//     counting kernel's block loop accumulates in vector byte lanes instead of
-//     extracting and population-counting every vector's mask.
+// Modified: VEX-encoded register moves to avoid AVX-SSE transition penalties, a
+// 4x unrolled 128-byte block loop, an overlapping vector instead of the scalar
+// tail, and kernels that locate and count.
 
 //go:build amd64
 
 #include "textflag.h"
 #include "block_align_amd64.h"
 
-// All three kernels rely on the high bit: a byte is non-ASCII exactly when it
-// is set, and VPMOVMSKB gathers 32 of them into a scalar register in one
-// instruction. ORing four vectors first still shows whether any of their
-// 128 bytes was non-ASCII, so the block loop tests 128 bytes with a single
-// port-0 VPMOVMSKB. Both loops test their bound at the bottom against a
-// precomputed limit pointer.
+// A byte is non-ASCII exactly when its high bit is set, and VPMOVMSKB gathers
+// 32 of those bits in one instruction. ORing four vectors first keeps the
+// answer for all 128 bytes, so a block needs only one VPMOVMSKB.
 
 // func isASCIIAVX2(data []byte) bool
 //
-// AVX2 implementation of ASCII detection that checks if all bytes are < 0x80.
-//
-// Algorithm:
-//  1. Block loop: OR four 32-byte vectors, extract the high bits with
-//     VPMOVMSKB, and return false if any is set. The loads fold into the
-//     VPOR operands, so a block costs four memory ops and one extraction.
-//  2. 32-byte loop for the remainder, then one overlapping 32-byte window
-//     ending at the buffer end (rescanning bytes already known to be ASCII
-//     cannot change the outcome). A scalar loop serves only sub-32 direct
-//     calls, which the Go dispatch never makes.
-//  3. VZEROUPPER before returning, to avoid AVX-SSE transition penalties.
-//
-// Parameters (FP offsets):
-//   data_base+0(FP)  - pointer to data (8 bytes)
-//   data_len+8(FP)   - data length (8 bytes)
-//   data_cap+16(FP)  - data capacity (8 bytes, unused but part of slice)
-//   ret+24(FP)       - return value: bool (1 byte)
-//
-// Total argument frame size: 25 bytes (8+8+8+1)
+// The block loop ORs four 32-byte vectors, whose loads fold into the VPOR
+// operands. A 32-byte loop takes the rest, and one overlapping window ends at
+// the buffer end. The scalar loop only serves direct calls with under 32 bytes.
 TEXT ·isASCIIAVX2(SB), NOSPLIT, $0-25
 	// Load parameters
 	MOVQ    data_base+0(FP), SI     // SI = data pointer
@@ -129,15 +103,8 @@ found_non_ascii:
 
 // func firstNonASCIIAVX2(data []byte) int
 //
-// AVX2 kernel behind FirstNonASCII: the same scan as isASCIIAVX2, but the
-// block loop keeps the four source vectors live so the hit path can
-// re-extract them in address order and BSF the first non-ASCII byte.
-//
-// Parameters (FP offsets):
-//   data_base+0(FP)  - pointer to data (8 bytes)
-//   data_len+8(FP)   - data length (8 bytes)
-//   data_cap+16(FP)  - data capacity (8 bytes, unused)
-//   ret+24(FP)       - return value: index or -1 (8 bytes)
+// The scan of isASCIIAVX2, but the block loop keeps its four vectors live, so that the
+// hit path can extract them again in address order and BSF the first non-ASCII byte.
 TEXT ·firstNonASCIIAVX2(SB), NOSPLIT, $0-32
 	MOVQ    data_base+0(FP), SI
 	MOVQ    data_len+8(FP), DX
@@ -245,43 +212,22 @@ fna_found_scalar:
 
 // func countNonASCIIAVX2(data []byte) int
 //
-// AVX2 kernel behind CountNonASCII. It cannot finish with the overlapping final
-// window that the first-match kernels use, because the rescanned bytes would be
-// counted twice. Instead, the vector loops stop at the last whole vector and a
-// branch-free byte loop takes the remaining 0-31 bytes. Like every other kernel
-// in this package, it bounds itself for any length and never reads past
-// data[len(data)-1], so the caller has no length precondition to uphold.
+// Counting cannot finish with an overlapping window, because the rescanned
+// bytes would count twice. The vector loops stop at the last whole vector and a
+// branch-free byte loop takes the remaining 0-31 bytes.
 //
-// The block loop accumulates in vector byte lanes. A signed compare against
-// zero turns each non-ASCII byte (the only bytes that read as negative) into
-// 0xFF, and subtracting that lane from a byte accumulator adds one to it. The
-// compare takes its input straight from memory, so a vector costs two vector
-// ops and no scalar work. Extracting every vector's high bits with VPMOVMSKB
-// and population-counting them would take four extractions per block on the one
-// port that executes them, which holds the block loop to about half the
-// throughput of the ASCII scans. Two accumulators alternate, so each carries a
-// two-op dependency chain per block.
+// The block loop counts in vector byte lanes. A signed compare against zero
+// turns each non-ASCII byte into 0xFF, and subtracting that lane from an
+// accumulator adds one. Extracting and population-counting four masks per block
+// would hold it to about half the throughput of the ASCII scans, because only
+// one port runs VPMOVMSKB. Two accumulators alternate.
 //
-// A byte lane can hold 255 and gains at most two per block, so the block loop
-// flushes both accumulators every 127 blocks. VPSADBW against zero sums each
-// accumulator's bytes into four 64-bit lanes, which are added to a running
-// vector total. After the last block the totals are reduced to one scalar.
-//
-// That reduction is a fixed ten-cycle latency chain. The 1-3 vectors left after
-// the block loop, or in a sub-block input, could not amortize it, so they are
-// extracted with VPMOVMSKB and population-counted instead. Inputs below one
-// block therefore never touch the vector accumulators. Each POPCNT writes the
-// register its own VPMOVMSKB just produced, so the false dependency that Intel
-// CPUs carry on POPCNT's destination is already satisfied.
-//
-// POPCNT is a separate CPUID feature from AVX2, so countNonASCIIImpl checks
-// both; see cpu_amd64.go.
-//
-// Parameters (FP offsets):
-//   data_base+0(FP)  - pointer to data (8 bytes)
-//   data_len+8(FP)   - data length (8 bytes)
-//   data_cap+16(FP)  - data capacity (8 bytes, unused)
-//   ret+24(FP)       - number of bytes >= 0x80 (8 bytes)
+// A byte lane holds up to 255 and gains at most two per block, so both
+// accumulators are flushed every 127 blocks, with VPSADBW into four 64-bit
+// lanes. Reducing those to one scalar takes ten cycles, which 1-3 vectors
+// cannot amortize, so vectors outside a block are extracted and
+// population-counted instead. Each POPCNT writes the register its VPMOVMSKB
+// just wrote, which avoids the false dependency on its destination.
 
 // FLUSH folds the two byte accumulators Y4 and Y5 into the 64-bit lane
 // totals in Y8 and clears them. Y7 is the zero vector; Y0 and Y1 are

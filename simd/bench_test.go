@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// The benchmarks pair each function with the closest idiomatic alternative
-// (stdlib where one exists, a scalar loop otherwise) using the
-// fiber-vs-default sub-run naming shared with the other packages. Inputs are
-// worst-case misses so every variant scans the full haystack.
+// The benchmarks pair each function with the closest idiomatic alternative,
+// using the fiber-vs-default sub-run naming shared with the other packages.
+// Inputs are worst-case misses, so every variant scans the full haystack.
 
 var benchSizes = []int{8, 32, 64, 512, 4096}
 
@@ -199,11 +198,9 @@ func Benchmark_MemchrNotWord(b *testing.B) {
 	}
 }
 
-// memmemBenchSizes brackets the routing points memmemMinPairedHaystack (65) and
-// memmemMinSingleHaystack (128). Benchmark_Memmem measures the exported routing
-// end to end. Its simd rows up to 64B run bytes.Index plus dispatch, so they show
-// routing overhead only. Benchmark_Memmem_Prefilter forces the prefilter helpers
-// at every size, so the crossovers themselves can be reproduced from this file.
+// memmemBenchSizes brackets memmemMinPairedHaystack (65) and
+// memmemMinSingleHaystack (128). Benchmark_Memmem measures the exported routing,
+// so its simd rows up to 64B show bytes.Index plus dispatch.
 var memmemBenchSizes = []int{8, 32, 64, 96, 128, 192, 512, 4096}
 
 func Benchmark_Memmem(b *testing.B) {
@@ -229,20 +226,11 @@ func Benchmark_Memmem(b *testing.B) {
 	}
 }
 
-// Benchmark_Memmem_Prefilter calls the prefilter helpers directly, bypassing
-// Memmem's routing, so that the tradeoffs behind memmemMinPairedHaystack and
-// memmemMinSingleHaystack can be measured. Each helper gets the needle shape
-// that Memmem routes to it.
-//
-// The paired scan (short needle, two distinct rare bytes) is level with
-// bytes.Index's brute-force kernel at 64B and wins from 65B up, where
-// bytes.Index switches to a first-byte-anchored loop.
-//
-// The single scan (long needle) anchors on 'q', which benchData's repeating
-// 'a'..'w' cycle yields every 23 bytes. From a few hundred bytes up it burns
-// its miss budget and lands on the fallback, which stays within a constant of
-// bytes.Index. That is the documented worst case. The single scan wins on data
-// where the anchor byte is rare.
+// Benchmark_Memmem_Prefilter calls the prefilter helpers directly at every
+// size, to measure the tradeoffs behind memmemMinPairedHaystack and
+// memmemMinSingleHaystack. The single scan anchors on 'q', which benchData has
+// every 23 bytes, so from a few hundred bytes up it uses up its miss budget and
+// falls back to bytes.Index. That is the documented worst case.
 func Benchmark_Memmem_Prefilter(b *testing.B) {
 	pairNeedle := []byte("q7z")
 	pairInfo := SelectRareBytes(pairNeedle)
@@ -290,8 +278,7 @@ func Benchmark_Memmem_Prefilter(b *testing.B) {
 
 // Benchmark_Memmem_Adversarial covers the miss-budget fallback. Every haystack
 // position is a rare-byte anchor and the needle mismatches only at its last
-// byte, which degrades to O(n*m) without the budget. With it, the time must
-// stay within a constant of bytes.Index.
+// byte, which degrades to O(n*m) without the budget.
 func Benchmark_Memmem_Adversarial(b *testing.B) {
 	// The mismatch byte must rank as more common than 'z' so the rare-byte
 	// selection anchors on 'z' and every haystack position is a candidate.

@@ -9,8 +9,7 @@ import (
 // matches, and the slashes to cut both at.
 //
 // It panics if dst or lower is shorter than src. dst may overlap src if it starts at the same address or a
-// lower one; lower must overlap neither. amd64 and arm64 have kernels that run on every CPU of the architecture
-// and take any length.
+// lower one; lower must overlap neither.
 func CopyLowerMask(dst, lower, src []byte, c byte) uint64 {
 	n := len(src)
 	if n > 0 {
