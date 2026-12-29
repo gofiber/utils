@@ -131,7 +131,8 @@ func Benchmark_SplitTrimSeq(b *testing.B) {
 	_ = count
 }
 
-// Test_SplitTrimSeq_StdlibParity holds SplitTrimSeq to strings.SplitSeq with TrimSpace applied and empty elements dropped.
+// Test_SplitTrimSeq_StdlibParity compares SplitTrimSeq with strings.SplitSeq plus TrimSpace, with
+// empty elements dropped.
 func Test_SplitTrimSeq_StdlibParity(t *testing.T) {
 	t.Parallel()
 	for _, sep := range []byte{',', ';', ' ', '\t', 'a', 0x00, 0xff} {

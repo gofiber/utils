@@ -165,8 +165,9 @@ func Test_ParseVendorSpecificContentType(t *testing.T) {
 	require.Equal(t, "invalid+withoutSlash", cType)
 }
 
-// Test_ParseVendorSpecificContentType_Malformed pins types without the expected shape: a '/' was once spliced
-// in from the parameters or from behind the '+', and whitespace before a ';' was kept.
+// Test_ParseVendorSpecificContentType_Malformed covers types without the
+// expected shape. A '/' was once spliced in from the parameters or from behind
+// the '+', and whitespace before a ';' was kept.
 func Test_ParseVendorSpecificContentType_Malformed(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {

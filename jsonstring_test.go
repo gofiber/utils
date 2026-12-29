@@ -43,9 +43,9 @@ func Test_AppendJSONString(t *testing.T) {
 	require.Equal(t, `{"msg":"hi \"there\""`, string(got)) //nolint:testifylint // byte-exact comparison is the contract; JSONEq would hide encoding differences
 }
 
-// jsonStringReference is AppendJSONString a rune at a time, with one \ufffd for each invalid
-// byte on every Go version: what the word scan and the shortcut for two- and three-byte runes
-// have to agree with, byte for byte.
+// jsonStringReference is AppendJSONString one rune at a time, with one \ufffd for each
+// invalid byte on every Go version. The word scan and the shortcuts for runes have to agree
+// with it byte for byte.
 func jsonStringReference(s string) string {
 	out := []byte{'"'}
 	for i := 0; i < len(s); {
@@ -99,9 +99,9 @@ func assertJSONStringReference(t *testing.T, in string) {
 		t.Fatalf("AppendJSONString([]byte(%q)) = %s, want %s", in, got, want)
 	}
 
-	// Behind a prefix, with room to spare, with exactly the room the result takes and with one
-	// byte less: the prefix stays, and where the result fits nothing is written behind it, in
-	// capacity that may hold bytes of the caller's.
+	// Append behind a prefix, with room to spare, with exactly enough and with one byte less.
+	// The prefix must stay, and if the result fits, nothing may be written behind it, because
+	// that capacity may hold the caller's data.
 	const (
 		prefix = `{"k":`
 		canary = 0xA5
@@ -188,7 +188,7 @@ func Test_AppendJSONString_EveryRuneShape(t *testing.T) {
 			}
 		}
 	}
-	// Four-byte runes and their malformed neighbors stay with utf8.DecodeRune.
+	// Four-byte runes and their malformed neighbors, which plainRune4 tells apart.
 	for _, lead := range []byte{0xf0, 0xf1, 0xf3, 0xf4, 0xf5} {
 		for _, second := range []byte{0x7f, 0x80, 0x8f, 0x90, 0xbf, 0xc0} {
 			for _, third := range []byte{0x7f, 0x80, 0xbf, 0xc0} {
@@ -202,9 +202,10 @@ func Test_AppendJSONString_EveryRuneShape(t *testing.T) {
 	}
 }
 
-// appendJSONShort is sent ASCII with something to escape in under 8 bytes and anything of under
-// 4, but is right for whatever it is given: every shape of rune and every escape, in up to 7
-// bytes, behind a quote and with room for none, some and all of the result.
+// AppendJSONString only sends appendJSONShort ASCII under 8 bytes with something to escape, and
+// anything under 4 bytes that is not plain. It still has to be right for whatever it gets, so
+// this tests every shape of rune and every escape in up to 7 bytes, behind a quote, with room
+// for none, some and all of the result.
 func Test_AppendJSONString_ShortLoop(t *testing.T) {
 	t.Parallel()
 	pieces := []string{
@@ -278,12 +279,12 @@ func Benchmark_AppendJSONString(b *testing.B) {
 }
 
 // Benchmark_AppendJSONString_Mixed appends 1024 values of 1 to 24 bytes in turn, one in eight of
-// them with a quote to escape: the lengths change from call to call, as they do in a real
-// document, so that the branches on them are not learned as they are with one input.
+// them with a quote to escape. The lengths change from call to call, as in a real document, so
+// the branches on them cannot be learned as they are with a single input.
 func Benchmark_AppendJSONString_Mixed(b *testing.B) {
 	const letters = "abcdefghijklmnopqrstuvwxyz_-0123456789"
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed sequence for a benchmark, not a secret
-	// A power of two of them: the index wraps with a mask.
+	// A power of two, so that the index wraps with a mask.
 	values := make([]string, 1024)
 	for i := range values {
 		buf := make([]byte, 1+rng.IntN(24))

@@ -69,8 +69,8 @@ func Test_AppendHTTPDate(t *testing.T) {
 	require.Equal(t, "Date: Thu, 01 Jan 1970 00:00:00 GMT", string(got))
 }
 
-// Test_FormatHTTPDate_Allocs holds FormatHTTPDate to one allocation for every time, years outside
-// 0..9999 included.
+// Test_FormatHTTPDate_Allocs requires a single allocation from FormatHTTPDate for every time,
+// including years outside 0..9999.
 func Test_FormatHTTPDate_Allocs(t *testing.T) {
 	// Not parallel: AllocsPerRun needs nothing else allocating.
 	var sink string
@@ -212,8 +212,9 @@ func Test_HTTPDateLayout_IsTimeFormat(t *testing.T) {
 	require.Len(t, http.TimeFormat, httpDateLen)
 }
 
-// assertHTTPDateStdlib holds ParseHTTPDate to http.ParseTime (same instant and location, or same
-// *time.ParseError), which gets in trimmed since only ParseHTTPDate tolerates padding.
+// assertHTTPDateStdlib compares ParseHTTPDate with http.ParseTime: same instant and location,
+// or same *time.ParseError. http.ParseTime gets in trimmed, because only ParseHTTPDate
+// tolerates padding.
 func assertHTTPDateStdlib(tb testing.TB, in string) {
 	tb.Helper()
 	trimmed := strings.Trim(in, " \t\r\n")
@@ -311,7 +312,8 @@ func Test_ParseHTTPDate_StdlibParity(t *testing.T) {
 	}
 }
 
-// Test_ParseHTTPDate_WhitespaceLeniency pins the documented difference: ASCII padding is ignored, unlike http.ParseTime.
+// Test_ParseHTTPDate_WhitespaceLeniency checks the documented difference: ASCII padding is ignored,
+// unlike http.ParseTime.
 func Test_ParseHTTPDate_WhitespaceLeniency(t *testing.T) {
 	t.Parallel()
 	const date = "Sun, 06 Nov 1994 08:49:37 GMT"

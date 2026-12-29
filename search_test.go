@@ -566,7 +566,7 @@ func Test_foldEqualWords(t *testing.T) {
 				if got, want := foldEqualWords(x, y), table[a] == table[b]; got != want {
 					t.Fatalf("foldEqualWords(%#x, %#x) = %v, want %v", x, y, got, want)
 				}
-				// '[' and '{' differ in the case bit alone and are no letters.
+				// '[' and '{' differ only in the case bit but are not letters.
 				x = x&^(0xFF<<other) | '['<<other
 				y = y&^(0xFF<<other) | '{'<<other
 				if foldEqualWords(x, y) {
@@ -768,7 +768,8 @@ func Test_IndexAny_StdlibParity(t *testing.T) {
 	}
 }
 
-// requireIndexAny holds IndexAny2/3 to the earliest bytes.IndexByte hit, and ASCII needles to the stdlib IndexAny.
+// requireIndexAny compares IndexAny2/3 with the earliest bytes.IndexByte hit, and for ASCII needles
+// with the stdlib IndexAny.
 func requireIndexAny(tb testing.TB, h []byte, a, b, c byte) {
 	tb.Helper()
 	earliest := func(idx ...int) int {

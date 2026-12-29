@@ -10,17 +10,17 @@ import (
 )
 
 // Walk walks the filesystem rooted at root in lexical order, calling walkFn for each file or
-// directory, including root. It follows filepath.Walk step for step, so filepath.SkipDir and
-// filepath.SkipAll must be returned as they are, not wrapped.
+// directory, including root. It mirrors filepath.Walk, so walkFn has to return filepath.SkipDir and
+// filepath.SkipAll as they are, not wrapped.
 //
-// Without Lstat, Walk stats an entry by opening it and lists a directory with Readdir. An
-// entry that cannot be opened for stat is reported with a nil FileInfo and the open error. A
-// directory whose listing fails is reported with its FileInfo and the listing error.
+// http.FileSystem has no Lstat, so Walk stats an entry by opening it and lists a directory with
+// Readdir. An entry that cannot be opened for stat is reported with a nil FileInfo and the open
+// error. A directory whose listing fails is reported with its FileInfo and the listing error.
 //
-// Unlike filepath.Walk, Walk follows symbolic links and, over http.Dir, never reports one: a link to
-// an ancestor repeats the tree until ELOOP and one out of the tree is walked, so check paths against
-// root before serving them. A named pipe can block the walk on open. fs and walkFn must not be nil,
-// and a Stat returning neither a FileInfo nor an error panics.
+// Unlike filepath.Walk, Walk follows symbolic links and, over http.Dir, never reports one. A link to
+// an ancestor repeats the tree until ELOOP, and a link that leaves the tree is walked too, so check
+// paths against root before serving them. Opening a named pipe can block the walk. fs and walkFn
+// must not be nil, and a Stat that returns neither a FileInfo nor an error causes a panic.
 func Walk(fs http.FileSystem, root string, walkFn filepath.WalkFunc) error {
 	info, err := stat(fs, root)
 	if err != nil {
@@ -65,8 +65,8 @@ func readDirNames(fs http.FileSystem, dirname string) ([]string, error) {
 	return names, nil
 }
 
-// walkInternal is path/filepath's walk: it hands SkipDir and SkipAll back to the caller,
-// except that a directory's own SkipDir ends there.
+// walkInternal is path/filepath's walk. It returns SkipDir and SkipAll to its caller, except a
+// SkipDir from the directory itself, which ends there.
 func walkInternal(fs http.FileSystem, path string, info os.FileInfo, walkFn filepath.WalkFunc) error {
 	if !info.IsDir() {
 		return walkFn(path, info, nil)

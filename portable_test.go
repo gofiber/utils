@@ -12,8 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// IsASCII, IndexAny2 and IndexAny3 run their SWAR loops on inputs of simd.MinLen bytes or more only without
-// the AVX2 kernels, so an ordinary run on AVX2 hardware never reaches them; Test_PortableTier does.
+// Without the AVX2 kernels, IsASCII, IndexAny2 and IndexAny3 run their SWAR loops on inputs of
+// simd.MinLen bytes or more. An ordinary run on AVX2 hardware never reaches those, but
+// Test_PortableTier does.
 
 const (
 	portableTierEnv = "UTILS_TEST_PORTABLE_TIER_CHILD"

@@ -732,7 +732,8 @@ func Test_ParseFloat64(t *testing.T) {
 	}
 }
 
-// Test_ParseFloat64_MatchesStrconv holds numbers on both sides of maxUncheckedFloat to strconv.
+// Test_ParseFloat64_MatchesStrconv compares numbers on both sides of
+// maxUncheckedFloat with strconv.
 func Test_ParseFloat64_MatchesStrconv(t *testing.T) {
 	t.Parallel()
 	check := func(in string) {
@@ -948,16 +949,15 @@ func Test_ParseInt8_ParseUint8_EdgeCases(t *testing.T) {
 
 // The tests below cover the 8-digit SWAR parse step in ParseUint/ParseInt.
 //
-// A SWAR pre-validation for IsIPv4/IsIPv6 was prototyped alongside this work
-// and dropped: it lost on every shape (+10% to +49%) because the scalar
-// octet parse still has to run after the word checks on <= 15-byte inputs.
-// ParseUint won -16% to -27% at 8+ digits with a one-branch cost on 1-digit
-// inputs; the raw comparison lives in the introducing commit message.
+// A SWAR pre-check for IsIPv4/IsIPv6 was prototyped as well and dropped. It
+// lost on every shape (+10% to +49%), because the scalar octet parse still has
+// to run after the word checks on <= 15-byte inputs. ParseUint won -16% to -27%
+// at 8+ digits with a one-branch cost on 1-digit inputs. The raw comparison is
+// in the commit message that introduced it.
 
 func Test_Parse8Digits_And_IsEightDigits(t *testing.T) {
 	t.Parallel()
-	// checkParse8 zero-pads v to eight digits and pins both SWAR helpers on
-	// the resulting word.
+	// checkParse8 zero-pads v to eight digits and checks both SWAR helpers on the resulting word.
 	checkParse8 := func(v uint64) {
 		t.Helper()
 		s := FormatUint(v)
@@ -984,8 +984,7 @@ func Test_Parse8Digits_And_IsEightDigits(t *testing.T) {
 		}
 	}
 
-	// Pin parse8Digits itself on random 8-digit words, independent of the
-	// full-parser parity loop.
+	// Check parse8Digits itself on random 8-digit words, apart from the full-parser parity loop.
 	rng := rand.New(rand.NewSource(5)) //nolint:gosec // deterministic test data
 	for range 10000 {
 		checkParse8(uint64(rng.Intn(100000000)))
@@ -1051,9 +1050,8 @@ func Test_ParseInt_SWARPaths(t *testing.T) {
 		require.Equal(t, want, int64(0), s) // strconv returns 0 on syntax errors too
 	}
 
-	// Signed inputs: up to 8 digits after the sign are read in place, more of them go through
-	// parseInteger once more, and what that leaves (over 20 digits, errors) is
-	// parseIntegerRest's.
+	// Signed inputs: up to 19 digits after the sign are read in place. parseIntegerRest takes
+	// longer ones, and those with a stray byte after enough digits to be out of range.
 	for _, s := range []string{
 		"-123456789", "+123456789012", "-9223372036854775808", "+9223372036854775807",
 		"-9223372036854775809", "-99999999999999999999", "-12345678a", "-000000001",
@@ -1107,8 +1105,8 @@ func Benchmark_ParseUint_DigitRuns(b *testing.B) {
 	}
 }
 
-// Benchmark_ParseInt_Signed times inputs with a sign: up to 8 digits after it are read in place,
-// more of them by a second call.
+// Benchmark_ParseInt_Signed times inputs with a sign: up to 19 digits after it are read in
+// place, more of them by a second call.
 func Benchmark_ParseInt_Signed(b *testing.B) {
 	for _, tc := range []struct{ name, in string }{
 		{"1digit", "-5"},
@@ -1135,8 +1133,8 @@ func Benchmark_ParseInt_Signed(b *testing.B) {
 	}
 }
 
-// Benchmark_ParseInt_Rejected times what is not a number, or not one of the type: the error is
-// allocated, and takes the time.
+// Benchmark_ParseInt_Rejected times inputs that are not numbers or are out of the type's
+// range. Most of the time goes into allocating the error.
 func Benchmark_ParseInt_Rejected(b *testing.B) {
 	for _, tc := range []struct{ name, in string }{
 		{"empty", ""},
@@ -1267,9 +1265,9 @@ func assertAllIntParity(tb testing.TB, in string) {
 	}
 }
 
-// Twenty digits are the one length at which digits alone can leave a uint64: every value within
-// a few of 2^64 and of 10^19, the ones whose first 16 or last 4 digits are just above or below
-// those of 2^64, with either sign and with zeros in front.
+// Twenty digits are the only length at which digits alone can overflow a uint64. This tests
+// every value within a few of 2^64 and of 10^19, and those whose first 16 or last 4 digits are
+// just above or below those of 2^64, with either sign and with leading zeros.
 func Test_ParseInts_StrconvParity_TwentyDigits(t *testing.T) {
 	t.Parallel()
 	values := []string{
@@ -1319,7 +1317,7 @@ func Test_ParseInts_StrconvParity_EveryByte(t *testing.T) {
 	}
 }
 
-// Every length the fast path tells apart (up to three digits, four to seven, and eight to
+// Every length the fast path distinguishes (up to three digits, four to seven, and eight to
 // nineteen with a tail of at most two or of three to seven) and the two past it, with every
 // byte at every position, and with zeros before a value that fits each width.
 func Test_ParseInts_StrconvParity_EveryLength(t *testing.T) {
@@ -1342,9 +1340,9 @@ func Test_ParseInts_StrconvParity_EveryLength(t *testing.T) {
 	}
 }
 
-// Behind a sign, up to 19 digits are read where they stand, as one, two or three words, and more
-// by the general reader, which also takes what has zeros in front: every length of each, with
-// every byte at every position and with the values around each width's limits.
+// After a sign, up to 19 digits are read in place, as one, two or three words. The general
+// reader takes longer ones, including those with leading zeros. This tests every length of each,
+// with every byte at every position and with the values around each width's limits.
 func Test_ParseInts_StrconvParity_SignedAndPadded(t *testing.T) {
 	t.Parallel()
 	const digits = "9081726354908172635490817263"
@@ -1376,7 +1374,7 @@ func Test_ParseInts_StrconvParity_SignedAndPadded(t *testing.T) {
 			if pad%5 != 4 {
 				continue
 			}
-			// A byte that is no digit, in the zeros, between them and the value, and in it.
+			// A non-digit in the zeros, between them and the value, and in the value.
 			for _, at := range []int{0, pad / 2, pad - 1, pad, pad + len(value)/2, len(in) - 1} {
 				assertAllIntParity(t, in[:at]+"x"+in[at+1:])
 				assertAllIntParity(t, "-"+in[:at]+"x"+in[at+1:])
@@ -1385,9 +1383,9 @@ func Test_ParseInts_StrconvParity_SignedAndPadded(t *testing.T) {
 	}
 }
 
-// Every kind has its parser's name in its errors, the 8-bit ones too, whose parsers send
-// parseInteger only what their own loops leave, and an input of under four bytes is checked
-// against the range that it is given.
+// Every kind puts its parser's name into its errors. That includes the 8-bit ones, whose
+// parsers send parseInteger only what their own loops leave. An input under four bytes is
+// checked against the range it is given.
 func Test_parseInteger_EveryKind(t *testing.T) {
 	t.Parallel()
 	names := map[intKind]string{
@@ -1492,8 +1490,8 @@ func FuzzParseIntWidths(f *testing.F) {
 	})
 }
 
-// Cases that used to report a syntax error: digits over the unsigned limit before a stray
-// byte are a range error.
+// Digits over the unsigned limit before a stray byte are a range error. These cases used to
+// report a syntax error.
 func Test_ParseInts_RangeBeforeSyntax(t *testing.T) {
 	t.Parallel()
 	check := func(in string, bits int, signedOnly bool, want error) {

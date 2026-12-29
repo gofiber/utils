@@ -13,7 +13,7 @@ import (
 
 func Test_AppendQueryEscape(t *testing.T) {
 	t.Parallel()
-	// Exhaustive single-byte agreement with net/url pins the escape tables.
+	// Every single byte must agree with net/url, which covers the escape tables.
 	for i := range 256 {
 		in := string([]byte{byte(i)})
 		require.Equal(t, url.QueryEscape(in), string(AppendQueryEscape(nil, in)), "byte %#x", i)
@@ -54,7 +54,7 @@ func escapeSegments(s string) string {
 
 func Test_AppendPathSegmentsEscape(t *testing.T) {
 	t.Parallel()
-	// Exhaustive single-byte agreement pins the table, '/' included.
+	// Every single byte must agree, '/' included, which covers the table.
 	for i := range 256 {
 		in := string([]byte{byte(i)})
 		require.Equal(t, escapeSegments(in), string(AppendPathSegmentsEscape(nil, in)), "byte %#x", i)
@@ -286,9 +286,9 @@ func Test_AppendUnescape_Clusters(t *testing.T) {
 	}
 }
 
-// Test_AppendEscape_GrowsOnce is not parallel: AllocsPerRun needs nothing else allocating. A
-// dst too small for the input grows once, whatever the number of escapes; one with room for the
-// result does not grow.
+// Test_AppendEscape_GrowsOnce is not parallel, because AllocsPerRun needs nothing else to
+// allocate. A dst too small for the input grows once, whatever the number of escapes. One with
+// room for the result does not grow.
 func Test_AppendEscape_GrowsOnce(t *testing.T) {
 	plain := strings.Repeat("a b&c=d/\u00e9 ", 40)
 	escaped := string(AppendQueryEscape(nil, plain))
@@ -341,7 +341,7 @@ func Benchmark_AppendQueryEscape(b *testing.B) {
 		{"words-64B", strings.Repeat("some words here ", 4)},
 	}
 	for _, input := range inputs {
-		// A dst that just holds the result, as a reused buffer comes to be: nothing to grow.
+		// A dst that just fits the result, like a reused buffer, so nothing has to grow.
 		dst := make([]byte, 0, len(url.QueryEscape(input.value)))
 		b.Run(input.name+"/fiber", func(b *testing.B) {
 			b.ReportAllocs()
@@ -349,7 +349,7 @@ func Benchmark_AppendQueryEscape(b *testing.B) {
 				AppendQueryEscape(dst, input.value)
 			}
 		})
-		// A dst without the room: what growing it costs.
+		// A dst without room, to show what growing it costs.
 		b.Run(input.name+"/fiber-grow", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -423,7 +423,7 @@ func Benchmark_AppendQueryUnescape(b *testing.B) {
 				}
 			}
 		})
-		// A dst without the room: what growing it costs.
+		// A dst without room, to show what growing it costs.
 		b.Run(input.name+"/fiber-grow", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {

@@ -9,9 +9,9 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// indexAnyKernel reports whether IndexAny2 and IndexAny3 hand n bytes to simd. On arm64 a match near
-// the start costs a NEON kernel 2 ns more than the word loop, which a walk over a header list pays
-// for every element, so there only inputs longer than most such lists go.
+// indexAnyKernel reports whether IndexAny2 and IndexAny3 hand n bytes to simd. On arm64, a match
+// near the start costs a NEON kernel 2 ns more than the word loop, and a walk over a header list
+// pays that for every element. So the kernels there only get inputs longer than most such lists.
 func indexAnyKernel(n int) bool {
 	if runtime.GOARCH == "arm64" {
 		return n >= 4*simd.MinLen
@@ -114,11 +114,10 @@ func IndexAny3[S byteSeq](s S, a, b, c byte) int {
 	return -1
 }
 
-// IndexFold returns the index of the first ASCII case-insensitive occurrence of
-// needle in s, or -1; an empty needle matches at 0. Only 'A'..'Z' and 'a'..'z'
-// fold, so "no\rcache" does not match "no-cache". Time is linear in len(s) and len(needle)
-// short of hash collisions: after too many failed candidates a Rabin-Karp search takes over,
-// as in strings.Index.
+// IndexFold returns the index of the first ASCII case-insensitive occurrence of needle in s,
+// or -1. An empty needle matches at 0. Only 'A'..'Z' and 'a'..'z' fold, so "no\rcache" does
+// not match "no-cache". Barring hash collisions, the time is linear in len(s) and len(needle):
+// after too many failed candidates a Rabin-Karp search takes over, as in strings.Index.
 func IndexFold[S byteSeq](s S, needle string) int {
 	n, k := len(s), len(needle)
 	if k == 0 {
@@ -144,8 +143,8 @@ func IndexFold[S byteSeq](s S, needle string) int {
 			bc2 = swar.Broadcast(first - 0x20)
 		}
 
-		// Built on the first candidate: eagerly it costs +44% on 8-byte and +13% to +17% on 32-64B
-		// misses (benchstat -count=10, Go 1.25, Apple M2 Pro).
+		// Built on the first candidate. Building it up front costs +44% on 8-byte and +13% to
+		// +17% on 32-64B misses (benchstat -count=10, Go 1.25, Apple M2 Pro).
 		var fn foldedNeedle
 		built := false
 
@@ -198,8 +197,8 @@ outer:
 	return -1
 }
 
-// indexFoldLong is IndexFold for a needle of 9 bytes or more: candidates are verified word by
-// word until the failures add up, then Rabin-Karp finishes.
+// indexFoldLong is IndexFold for a needle of 9 bytes or more. It verifies candidates word by word
+// until the failures add up, then lets Rabin-Karp finish.
 func indexFoldLong[S byteSeq](s S, needle string) int {
 	n, k := len(s), len(needle)
 	last := n - k
@@ -266,22 +265,23 @@ func foldedWindowAt[S byteSeq](s S, pos int, lenMask uint64) uint64 {
 	return w & lenMask
 }
 
-// caseBitLanes has the bit that tells 'a' from 'A' in every lane; caseBitLanes32 in four.
+// caseBitLanes sets the bit that tells 'a' from 'A' in all eight lanes, and caseBitLanes32 in four.
 const (
 	caseBitLanes   = 0x20 * swar.Ones
 	caseBitLanes32 = 0x20202020
 )
 
-// foldEqualWords reports whether x and y hold the same bytes lane for lane, ASCII letters
-// compared without case.
+// foldEqualWords reports whether x and y hold the same bytes lane for lane, ignoring the
+// case of ASCII letters.
 func foldEqualWords(x, y uint64) bool {
 	d := x ^ y
 	if d&^caseBitLanes != 0 {
 		return false // a lane differs in more than the case bit
 	}
-	// The lanes that differ do so in the case bit alone, which d<<2 moves to the top of each: a
-	// match only for a letter. The two sums have that bit from 'a' and from past 'z' on, so their
-	// XOR has it for a letter, in seven bits; a lane of 0x80 or more has it in x.
+	// Lanes that still differ do so only in the case bit, which d<<2 moves to the top of the
+	// lane. That is a match only for a letter. One sum sets the top bit from 'a' on and the other
+	// from past 'z' on, so their XOR has it set for a letter, going by the low seven bits. A lane
+	// of 0x80 or more is not a letter, and there x has the top bit set.
 	b := (x | caseBitLanes) & swar.LowSeven
 	letter := (b + (0x80-'a')*swar.Ones) ^ (b + (0x80-'z'-1)*swar.Ones)
 	return d<<2&(^letter|x) == 0
@@ -303,8 +303,9 @@ func foldEqualAt[S byteSeq](s S, pos int, needle string) bool {
 }
 
 const (
-	// A failed long-needle verification costs 1 + len/64 units; past indexFoldWorkSlack plus half a
-	// unit per byte scanned IndexFold switches, so the work stays near two words per byte.
+	// A failed long-needle verification costs 1 + len/64 units. Once the total passes
+	// indexFoldWorkSlack plus half a unit per byte scanned, IndexFold switches to Rabin-Karp,
+	// which keeps the work near two words per byte.
 	indexFoldWorkSlack = 64
 	// primeRK is bytealg's Rabin-Karp multiplier.
 	primeRK = 16777619
@@ -356,8 +357,8 @@ func HasPrefixFold[S byteSeq](s S, prefix string) bool {
 		return foldEqualAt(s, 0, prefix)
 	}
 	if k >= 4 {
-		// 4..7 bytes, as "bearer " and "basic " are: two overlapping 4-byte windows in one word,
-		// the first of which settles most mismatches.
+		// 4..7 bytes, like "bearer " and "basic ": two overlapping 4-byte windows in one word.
+		// The first one settles most mismatches.
 		lo, plo := load4(s, 0), load4(prefix, 0)
 		if (lo^plo)&^caseBitLanes32 != 0 {
 			return false

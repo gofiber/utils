@@ -355,12 +355,12 @@ func Test_TrimSpace(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Test string variant - must match strings.TrimSpace
+			// The string variant must match strings.TrimSpace
 			result := TrimSpace(tc.input)
 			stdResult := strings.TrimSpace(tc.input)
 			require.Equal(t, stdResult, result, "TrimSpace should match strings.TrimSpace for %s", tc.name)
 
-			// Test []byte variant - must match bytes.TrimSpace
+			// The []byte variant must match bytes.TrimSpace
 			resultBytes := TrimSpace([]byte(tc.input))
 			stdResultBytes := bytes.TrimSpace([]byte(tc.input))
 			// bytes.Equal treats nil and empty slices as equal
@@ -433,7 +433,7 @@ func Benchmark_EqualFold_Short(b *testing.B) {
 		{"8B", "identity", "Identity"},
 		{"10B", "keep-alive", "Keep-Alive"},
 		{"16B", "application/json", "Application/JSON"},
-		// What most calls are: another length, the same length, or the very same bytes.
+		// The most common calls: another length, the same length, or the very same bytes.
 		{"other-length", "deflate", "gzip"},
 		{"other-4B", "gzip", "zstd"},
 		{"same-4B", "gzip", "gzip"},
@@ -530,8 +530,9 @@ func requireSameView(tb testing.TB, what string, in, got, want []byte) {
 	}
 }
 
-// requireTrimmed is requireSameView except for an empty result: bytes.Trim, TrimLeft and TrimSpace
-// return nil there (undocumented), these return an empty slice of the input, keeping TrimSpace inlinable.
+// requireTrimmed is requireSameView except for an empty result. bytes.Trim, TrimLeft and TrimSpace
+// return nil there (undocumented), while these return an empty slice of the input, which keeps
+// TrimSpace inlinable.
 func requireTrimmed(tb testing.TB, what string, in, got, want []byte) {
 	tb.Helper()
 	if len(want) > 0 {
@@ -631,8 +632,8 @@ func Test_TrimSpace_StdlibParity(t *testing.T) {
 	}
 }
 
-// Test_TrimSpace_OnlyASCIIWhitespace pins the deliberate difference: only the six ASCII whitespace
-// bytes are trimmed, not Unicode spaces such as U+00A0.
+// Test_TrimSpace_OnlyASCIIWhitespace checks the deliberate difference: only the six ASCII
+// whitespace bytes are trimmed, not Unicode spaces such as U+00A0.
 func Test_TrimSpace_OnlyASCIIWhitespace(t *testing.T) {
 	t.Parallel()
 	for r := rune(utf8.RuneSelf); r <= unicode.MaxRune; r++ {
@@ -651,7 +652,8 @@ func Test_TrimSpace_OnlyASCIIWhitespace(t *testing.T) {
 			t.Fatalf("the stdlib no longer trims U+%04X: the documented difference is gone", r)
 		}
 	}
-	// A lone byte above 0x7F is no space to either (0x85, 0xA0 too): the stdlib reads it as malformed UTF-8.
+	// Neither treats a lone byte above 0x7F as a space (0x85 and 0xA0 too), because the stdlib
+	// reads it as malformed UTF-8.
 	for b := utf8.RuneSelf; b < 256; b++ {
 		for _, in := range []string{string([]byte{byte(b)}), " " + string([]byte{byte(b)}) + " ", "x" + string([]byte{byte(b)})} {
 			if got, want := TrimSpace(in), strings.TrimSpace(in); got != want {
@@ -702,7 +704,8 @@ func Test_EqualFold_StdlibParity(t *testing.T) {
 	}
 }
 
-// Test_EqualFold_OnlyASCIIFolds pins the deliberate difference: the stdlib's Unicode folding relates letters of different bytes.
+// Test_EqualFold_OnlyASCIIFolds checks the deliberate difference: the stdlib's Unicode folding
+// relates letters of different bytes.
 func Test_EqualFold_OnlyASCIIFolds(t *testing.T) {
 	t.Parallel()
 	for _, tc := range [][2]string{

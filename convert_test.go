@@ -312,7 +312,7 @@ func TestByteSize(t *testing.T) {
 	}
 }
 
-// Test_ByteSize_Rounding pins a unit's upper edge: 1023.95 of a unit is written as 1 of the next.
+// Test_ByteSize_Rounding covers a unit's upper edge: 1023.95 of a unit is written as 1 of the next.
 func Test_ByteSize_Rounding(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -393,10 +393,10 @@ func Test_ByteSize_Model(t *testing.T) {
 	}
 }
 
-// Test_ByteSize_AllocatesItsLength is not parallel: it reads the allocation counters, which
-// anything else that allocates moves too, so each figure is the lowest of several windows. A
-// result costs what a string of its length costs, measured rather than assumed, as the race
-// detector rounds small allocations up.
+// Test_ByteSize_AllocatesItsLength is not parallel, because it reads the allocation counters
+// and anything else that allocates moves them too. For the same reason each figure is the
+// lowest of several windows. A result must cost what a string of its length costs. That cost
+// is measured, because the race detector rounds small allocations up.
 func Test_ByteSize_AllocatesItsLength(t *testing.T) {
 	const runs, windows = 1024, 5
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
@@ -452,7 +452,8 @@ func Benchmark_ToString_WholeFloats(b *testing.B) {
 	}
 }
 
-// Test_mayBeNilPointer holds the gc shortcut to nilPointerReflect; a nil map, func or chan may match.
+// Test_mayBeNilPointer compares the gc shortcut with nilPointerReflect. A nil map, func or
+// chan may match too.
 func Test_mayBeNilPointer(t *testing.T) {
 	t.Parallel()
 	n := 7
@@ -755,7 +756,8 @@ func Test_ToString_PointersAndEmptyCollections(t *testing.T) {
 	}
 }
 
-// Test_ToString_FmtParity requires ToString to answer as fmt.Sprint does wherever they agree by design.
+// Test_ToString_FmtParity requires ToString to answer as fmt.Sprint does wherever the two
+// are meant to agree.
 func Test_ToString_FmtParity(t *testing.T) {
 	t.Parallel()
 

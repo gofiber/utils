@@ -39,8 +39,8 @@ func buildUnhexTable() [256]byte {
 	return t
 }
 
-// The escape tables mirror net/url's shouldEscape and are pinned to it by per-byte tests: 1 marks
-// a byte that is not copied as it is.
+// The escape tables mirror net/url's shouldEscape, which per-byte tests check. A 1 marks a
+// byte that cannot be copied as is.
 var (
 	queryEscapeTable = buildEscapeTable("")
 	pathEscapeTable  = buildEscapeTable("$&+:=@")
@@ -62,9 +62,9 @@ func buildEscapeTable(alsoSafe string) [256]uint8 {
 	return t
 }
 
-// AppendQueryEscape appends s to dst, percent-encoded exactly like net/url.QueryEscape
-// (space becomes '+'). dst must not alias s. One that cannot hold s grows once, to the size of
-// the result; one that holds s but not the escapes too grows as append does.
+// AppendQueryEscape appends s to dst, percent-encoded exactly like net/url.QueryEscape (space
+// becomes '+'). dst must not alias s. If dst cannot hold s, it grows once, to the size of the
+// result. If it can hold s but not the escapes, it grows as append does.
 func AppendQueryEscape[S byteSeq](dst []byte, s S) []byte {
 	return appendEscape(dst, unsafeconv.Bytes(s), &queryEscapeTable, escapeQuery)
 }
@@ -83,14 +83,14 @@ func AppendPathSegmentsEscape[S byteSeq](dst []byte, s S) []byte {
 	return appendEscape(dst, unsafeconv.Bytes(s), &pathSegmentsEscapeTable, escapePath)
 }
 
-// escapesInWord is how many of the eight bytes of w are to be escaped: eight lookups from one
-// load, without a branch, where a loop over the bytes loads and branches for each.
+// escapesInWord counts the bytes of w that need escaping. It does eight lookups from one load
+// and no branch, where a loop over the bytes would load and branch for each.
 func escapesInWord(w uint64, escape *[256]uint8) int {
 	return int(escape[byte(w)]) + int(escape[byte(w>>8)]) + int(escape[byte(w>>16)]) + int(escape[byte(w>>24)]) +
 		int(escape[byte(w>>32)]) + int(escape[byte(w>>40)]) + int(escape[byte(w>>48)]) + int(escape[w>>56])
 }
 
-// indexEscape returns the index of the first byte of s, from i on, that is to be escaped, or len(s).
+// indexEscape returns the index of the first byte of s, from i on, that needs escaping, or len(s).
 func indexEscape(s []byte, i int, escape *[256]uint8) int {
 	for ; i <= len(s)-8; i += 8 {
 		if escapesInWord(swar.Load8(s, i), escape) != 0 {
@@ -119,8 +119,8 @@ func escapedLen(s []byte, escape *[256]uint8, mode escapeMode) int {
 	return len(s) + 2*hex
 }
 
-// shortRun is how far a run of unescaped bytes is copied a byte at a time; a longer one is
-// worth a word scan and one copy.
+// shortRun is how many unescaped bytes in a row are copied one at a time. A longer run is
+// worth a word scan and a single copy.
 const shortRun = 8
 
 func appendEscape(dst, s []byte, escape *[256]uint8, mode escapeMode) []byte {
@@ -130,14 +130,14 @@ func appendEscape(dst, s []byte, escape *[256]uint8, mode escapeMode) []byte {
 		return append(dst, s...) // nothing to escape, the common case: one scan, one copy
 	}
 	if cap(dst)-len(dst) < n {
-		// dst cannot hold s, let alone s escaped: grow it once, to the size of the result,
-		// where appending would grow it again and again. A dst that holds s is not counted,
-		// which would cost one that holds the result too a pass over s for nothing.
+		// dst cannot hold s, let alone s escaped. Grow it once to the size of the result,
+		// because appending would grow it again and again. If dst can hold s, skip the count: a
+		// dst that also has room for the result would pay for a pass over s and gain nothing.
 		dst = slices.Grow(dst, i+escapedLen(s[i:], escape, mode))
 	}
 	dst = append(dst, s[:i]...)
 	for {
-		// s[i] is to be escaped.
+		// s[i] needs escaping.
 		if c := s[i]; mode == escapeQuery && c == ' ' {
 			dst = append(dst, '+')
 		} else {
@@ -162,9 +162,9 @@ func appendEscape(dst, s []byte, escape *[256]uint8, mode escapeMode) []byte {
 
 // AppendQueryUnescape appends the decoded query component s to dst, like net/url.QueryUnescape
 // ('+' becomes space), including its url.EscapeError for malformed escapes. On error it returns
-// dst at its original length. dst may be s[:0] to decode in place; any other overlap is invalid,
-// and a failed in-place decode has already overwritten a prefix of s, so treat s as consumed.
-// A dst too small grows once, to the size of the result.
+// dst at its original length. dst may be s[:0] to decode in place. Any other overlap is invalid,
+// and a failed in-place decode has already overwritten a prefix of s, so treat s as consumed. If
+// dst is too small, it grows once, to the size of the result.
 func AppendQueryUnescape[S byteSeq](dst []byte, s S) ([]byte, error) {
 	return appendUnescape(dst, unsafeconv.Bytes(s), escapeQuery)
 }
@@ -216,8 +216,8 @@ func appendUnescape(dst, s []byte, mode escapeMode) ([]byte, error) {
 			return append(dst, s[i:]...), nil
 		}
 		if j < denseGap {
-			// Escapes this close come in numbers, as in percent-encoded UTF-8: a scan and a
-			// copy for each cost more than the bytes between them.
+			// Escapes this close tend to come in runs, as in percent-encoded UTF-8, where a
+			// scan and a copy for each would cost more than the bytes between them.
 			return appendUnescapeDense(dst, s, i, mode, off)
 		}
 	}
@@ -237,25 +237,24 @@ func escapeError(s []byte, i int) url.EscapeError {
 	return url.EscapeError(s[i:min(i+3, len(s))])
 }
 
-// growUnescaped makes room in dst for s decoded: once and to the size of the result, where
-// appending would grow it again and again. Each %XX becomes one byte, and s[:0] as dst has the
-// room.
+// growUnescaped grows dst once to the size of s decoded, because appending would grow it again
+// and again. Each %XX becomes one byte. A dst of s[:0] already has the room.
 func growUnescaped(dst, s []byte) []byte {
 	return slices.Grow(dst, max(len(s)-2*bytes.Count(s, []byte{'%'}), 0))
 }
 
 const (
-	// denseGap is how close to the escape before it the next one has to be for the byte loop to
-	// take over: at 8, the 4 or 5 bytes between the '+' of form-encoded words cost 18 to 28%
-	// more than a scan and a copy (benchstat, 16 layouts, Go 1.26, Xeon 2.1 GHz). denseRun is
-	// how many bytes that loop copies without meeting an escape before it looks for the next
-	// one with the vector scan.
+	// denseGap is how close two escapes have to be for the byte loop to take over. At 8, the 4
+	// or 5 bytes between the '+' of form-encoded words cost 18 to 28% more than a scan and a
+	// copy (benchstat, 16 layouts, Go 1.26, Xeon 2.1 GHz). denseRun is how many bytes that loop
+	// copies without an escape before it goes back to the vector scan.
 	denseGap = 4
 	denseRun = 8
 )
 
-// appendUnescapeDense is appendUnescape for s from i on, a byte at a time: where escapes are
-// close together, a scan and a copy for each cost more than the loop. off is where dst began.
+// appendUnescapeDense is appendUnescape for s from i on, one byte at a time. Where
+// escapes are close together, that is cheaper than a scan and a copy for each. off is the
+// original length of dst.
 func appendUnescapeDense(dst, s []byte, i int, mode escapeMode, off int) ([]byte, error) {
 	for run := 0; i < len(s); {
 		c := s[i]
@@ -276,7 +275,8 @@ func appendUnescapeDense(dst, s []byte, i int, mode escapeMode, off int) ([]byte
 			dst = append(dst, c)
 			i++
 			if run++; run == denseRun {
-				// The escapes are behind: on to the next one, and one copy up to it.
+				// Past the dense stretch: find the next escape and copy everything
+				// before it at once.
 				var j int
 				if mode == escapeQuery {
 					j = IndexAny2(s[i:], '%', '+')

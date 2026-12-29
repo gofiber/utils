@@ -7,9 +7,9 @@ import (
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 )
 
-// SplitTrimSeq iterates over the sep-separated elements of s with ASCII
-// whitespace trimmed and empty elements skipped, as HTTP list fields are read
-// (RFC 9110 Section 5.6.1); the elements alias s. Quoted strings are not
+// SplitTrimSeq iterates over the elements of s separated by sep. It trims ASCII
+// whitespace and skips empty elements, the way HTTP list fields are read
+// (RFC 9110 Section 5.6.1). The elements alias s. Quoted strings are not
 // interpreted, so a sep inside one still separates.
 func SplitTrimSeq[S byteSeq](s S, sep byte) iter.Seq[S] {
 	return func(yield func(S) bool) {

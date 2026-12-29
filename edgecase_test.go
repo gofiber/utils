@@ -212,8 +212,8 @@ func Test_AppendJSONString_UTF8EdgeCases(t *testing.T) {
 	}
 }
 
-// Test_AppendJSONString_InvalidUTF8Escapes pins one \ufffd escape per bad byte on every Go version
-// (a valid U+FFFD stays raw), which assertJSONStringParity cannot see.
+// Test_AppendJSONString_InvalidUTF8Escapes checks for one \ufffd escape per bad byte on every Go
+// version (a valid U+FFFD stays raw), which assertJSONStringParity cannot see.
 func Test_AppendJSONString_InvalidUTF8Escapes(t *testing.T) {
 	t.Parallel()
 	const esc = `\ufffd`
@@ -245,8 +245,8 @@ func Test_AppendJSONString_InvalidUTF8Escapes(t *testing.T) {
 	}
 }
 
-// assertJSONStringParity holds AppendJSONString to json.Marshal; for invalid UTF-8 only decoded
-// strings can agree, as Go 1.27's json/v2 writes U+FFFD raw.
+// assertJSONStringParity compares AppendJSONString with json.Marshal. For invalid UTF-8 only the
+// decoded strings can agree, because Go 1.27's json/v2 writes U+FFFD raw.
 func assertJSONStringParity(t *testing.T, in string) {
 	t.Helper()
 	want, err := json.Marshal(in)
@@ -319,8 +319,9 @@ func Test_ParseIP_MoreEdgeCases(t *testing.T) {
 	}
 }
 
-// assertParseIPParity holds ParseIPv4/ParseIPv6 to netip.ParseAddr per family. Plain conditions, not
-// require: the exhaustive loops call it hundreds of thousands of times.
+// assertParseIPParity compares ParseIPv4/ParseIPv6 with netip.ParseAddr per family. It uses
+// plain conditions instead of require, because the exhaustive loops call it hundreds of
+// thousands of times.
 func assertParseIPParity(tb testing.TB, in string) {
 	tb.Helper()
 	want, wantErr := netip.ParseAddr(in)

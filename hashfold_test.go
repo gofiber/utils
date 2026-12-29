@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Test_HashFold pins the contract: keys EqualFold reports equal hash equal,
-// as strings and as bytes, at every length across the word boundaries, and
-// keys it tells apart, by case of a non-letter, by a byte past ASCII or by
-// length alone, hash apart.
+// Test_HashFold checks the contract. Keys that EqualFold reports equal must
+// hash equal, as strings and as bytes, at every length across the word
+// boundaries. Keys it tells apart, by case of a non-letter, by a byte past
+// ASCII or by length alone, must hash apart.
 func Test_HashFold(t *testing.T) {
 	t.Parallel()
 

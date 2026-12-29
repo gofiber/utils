@@ -401,7 +401,7 @@ func Test_ParseFloat_ExactPathBounds(t *testing.T) {
 	}
 }
 
-// Test_parseExp pins the exponent reader that ParseFloat and ConvertToBytes share.
+// Test_parseExp covers the exponent reader that ParseFloat and ConvertToBytes share.
 func Test_parseExp(t *testing.T) {
 	t.Parallel()
 
@@ -545,8 +545,8 @@ func Test_ParseFloat_Carry(t *testing.T) {
 	}
 }
 
-// Test_scale32 pins which float32 inputs one exact multiplication or division
-// rounds, and that it gives up at a halfway point of the second rounding.
+// Test_scale32 checks which float32 inputs are rounded by one exact multiplication
+// or division, and that scale32 gives up at a halfway point of the second rounding.
 func Test_scale32(t *testing.T) {
 	t.Parallel()
 
@@ -890,9 +890,8 @@ func Test_ParseFloat_HugeInputs(t *testing.T) {
 	}
 }
 
-// Test_ParseFloat_SlowPathAllocs pins what the slow paths do not allocate: a
-// number that lost a digit, a halfway point and an overflow cost nothing beyond
-// the error itself.
+// Test_ParseFloat_SlowPathAllocs checks that the slow paths do not allocate: a number that
+// lost a digit, a halfway point and an overflow cost nothing beyond the error itself.
 func Test_ParseFloat_SlowPathAllocs(t *testing.T) {
 	long := strings.Repeat("9", 1_000) + ".5"
 	for _, tc := range []struct {

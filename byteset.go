@@ -10,8 +10,8 @@ func IndexIn[S byteSeq](s S, set *simd.ByteSet) int {
 	return set.Index(unsafeconv.Bytes(s))
 }
 
-// IndexNotIn returns the index of the first byte of s that is not in set, or -1: s consists of the
-// bytes of set if there is none.
+// IndexNotIn returns the index of the first byte of s that is not in set, or -1 if every byte is in
+// set.
 func IndexNotIn[S byteSeq](s S, set *simd.ByteSet) int {
 	return set.IndexNot(unsafeconv.Bytes(s))
 }

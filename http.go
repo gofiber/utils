@@ -64,10 +64,10 @@ func mimeHash(key uint64) int {
 	return int(key * mimeHashMul >> (64 - mimeTableBits))
 }
 
-// GetMIME returns the media type of a file extension, without parameters, with or without the
-// dot and in any case. The built-in table wins over mime.TypeByExtension, which serves other
-// extensions from the system's MIME databases and mime.AddExtensionType. Unknown gives
-// MIMEOctetStream, empty gives "".
+// GetMIME returns the media type of a file extension, without parameters. The extension may
+// have a leading dot and be in any case. The built-in table takes precedence. Other extensions
+// go to mime.TypeByExtension, which uses the system's MIME databases and
+// mime.AddExtensionType. An unknown extension gives MIMEOctetStream and an empty one gives "".
 func GetMIME(extension string) string {
 	if len(extension) == 0 {
 		return ""
@@ -101,12 +101,14 @@ func GetMIME(extension string) string {
 }
 
 // ParseVendorSpecificContentType reduces a content type with a "+suffix" in its subtype to its
-// type and suffix, without parameters: "application/vnd.api+json; version=1" is "application/json".
-// Spaces and tabs before the ';' or at the end are ignored, and a '/' after the '+' stays in the
-// result. A '+' that first appears in the parameters, as in a multipart boundary, only strips
-// them, and the blanks before the ';' stay. A content type without a '+', or with no '/' before
-// it, is returned as it is. Matching is case-sensitive; with caseInsensitive[0] set it ignores
-// case and builds lower-case results.
+// type and suffix, without parameters: "application/vnd.api+json; version=1" becomes
+// "application/json". Spaces and tabs before the ';' or at the end are ignored, and a '/' after
+// the '+' stays in the result.
+//
+// If the first '+' is in the parameters, as in a multipart boundary, only the parameters are
+// removed and the blanks before the ';' stay. A content type without a '+', or without a '/' before
+// it, is returned unchanged. Matching is case-sensitive unless caseInsensitive[0] is set, which
+// ignores case and builds lower-case results.
 func ParseVendorSpecificContentType(cType string, caseInsensitive ...bool) string {
 	useLower := len(caseInsensitive) > 0 && caseInsensitive[0]
 
