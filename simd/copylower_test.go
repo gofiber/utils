@@ -48,6 +48,7 @@ func Test_CopyLowerMask(t *testing.T) {
 			}
 		}
 	}
+	require.Zero(t, CopyLowerMask(nil, nil, nil, c))
 	short, long := make([]byte, 3, 8), make([]byte, 4) // spare capacity does not count
 	require.Panics(t, func() { CopyLowerMask(short, long, long, c) })
 	require.Panics(t, func() { CopyLowerMask(long, short, long, c) })

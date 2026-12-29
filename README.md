@@ -1638,16 +1638,17 @@ for ; slashes != 0; slashes &= slashes - 1 {
 
 The kernels keep to SSE2 and NEON, which every amd64 and arm64 CPU has, so
 they are not gated on `simd.Accelerated`, and they take inputs of any length.
-From 4 to 64 bytes there is no loop, only overlapping loads. Medians of 12 runs of
-`Benchmark_CopyLowerMask` over three link layouts on an Intel Xeon @ 2.10GHz:
+From 4 to 64 bytes there is no loop, only overlapping loads. On amd64, medians of
+12 runs of `Benchmark_CopyLowerMask` over three link layouts on an Intel Xeon @
+2.10GHz; on arm64, a single run of the benchmark job:
 
-| Input | Word loop | `simd.CopyLowerMask` |
-|---|---|---|
-| 1 to 7 B | 14.7 ns | 8.0 ns |
-| 8 to 15 B | 8.7 ns | 5.8 ns |
-| 16 to 31 B | 16.3 ns | 6.0 ns |
-| 32 to 64 B | 25.8 ns | 7.6 ns |
-| 512 B | 175 ns | 24.5 ns |
+| Input | amd64, word loop | `simd.CopyLowerMask` | arm64, word loop | `simd.CopyLowerMask` |
+|---|---|---|---|---|
+| 1 to 7 B | 14.7 ns | 8.0 ns | 14.2 ns | 8.6 ns |
+| 8 to 15 B | 8.7 ns | 5.8 ns | 9.5 ns | 8.8 ns |
+| 16 to 31 B | 16.3 ns | 6.0 ns | 16.3 ns | 8.9 ns |
+| 32 to 64 B | 25.8 ns | 7.6 ns | 26.0 ns | 12.3 ns |
+| 512 B | 175 ns | 24.5 ns | 186 ns | 40.1 ns |
 
 ### Benchmarks
 
