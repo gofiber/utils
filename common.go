@@ -48,9 +48,10 @@ func UUID() string {
 	return UUIDv4()
 }
 
-// GenerateSecureToken returns a cryptographically secure random token of length bytes, encoded with
-// base64.RawURLEncoding, so it is longer; length <= 0 means 32 bytes. The length is not capped, so
-// bound one that comes from outside. If the random source fails, the program ends.
+// GenerateSecureToken returns a cryptographically secure random token of length bytes as
+// base64.RawURLEncoding text, so the result is longer than length. A length <= 0 means
+// 32 bytes. There is no upper limit, so cap a length that comes from outside. If the random
+// source fails, the program ends.
 func GenerateSecureToken(length int) string {
 	if length <= 0 {
 		length = defaultSecureTokenLength
@@ -100,8 +101,9 @@ func GetArgument(arg string) bool {
 	return slices.Contains(os.Args[1:], arg)
 }
 
-// IncrementIPRange adds one to ip in place, wrapping the last address to all zeros. A 16-byte IPv4
-// address from net.ParseIP carries out of 255.255.255.255 into the ::ffff: prefix; call To4 first.
+// IncrementIPRange adds one to ip in place, wrapping the last address to all zeros. In a 16-byte
+// IPv4 address, which is what net.ParseIP returns, 255.255.255.255 carries into the ::ffff: prefix,
+// so call To4 first.
 func IncrementIPRange(ip net.IP) {
 	for j := len(ip) - 1; j >= 0; j-- {
 		ip[j]++
@@ -111,13 +113,14 @@ func IncrementIPRange(ip net.IP) {
 	}
 }
 
-// ConvertToBytes returns the size in bytes of a human-readable string, ex. 42kb, 42M, 1.5e3K.
-// The first letter after the number picks the unit (k, m, g, t, p in either case, and e before a
-// b or i, as in EB, since a bare E is an exponent; any other letter means bytes); the rest is
-// ignored. Units are powers of 1000 (42k = 42000), or of 1024 with an 'i' right after the letter,
-// as in Ki and KiB but not in kilobytes (42Ki = 43008), so the KB that ByteSize writes for 1024
-// reads back as 1000. The result is rounded down and capped at math.MaxInt; it is 0 for a
-// missing, negative or malformed number.
+// ConvertToBytes returns the size in bytes of a human-readable string such as 42kb, 42M or 1.5e3K,
+// rounded down and capped at math.MaxInt. A missing, negative or malformed number gives 0.
+//
+// The first letter after the number picks the unit, in either case: k, m, g, t, p, or e if a b or
+// i follows, because a bare e is an exponent. Any other letter means bytes, and the rest of the
+// word is ignored. Units are powers of 1000 (42k = 42000). An 'i' right after the letter makes
+// them powers of 1024 (42Ki = 43008), but not the one in kilobytes. ByteSize writes 1024 bytes as
+// 1KB, which reads back here as 1000.
 func ConvertToBytes(humanReadableString string) int {
 	strLen := len(humanReadableString)
 	if strLen == 0 {
@@ -220,9 +223,10 @@ func continuesUnitWord(c byte) bool {
 	return l >= 'a' && l <= 'z' && l != 'b'
 }
 
-// ParseByteSize is ConvertToBytes without guessing: a number, blanks and at most one unit (b; k to p,
-// with i and b: KiB; e, with i or b: EB), else 0 and a *strconv.NumError, ErrSyntax or, for
-// math.MaxInt or more, ErrRange. The only sign is '+'.
+// ParseByteSize is the strict form of ConvertToBytes. It accepts a number with an optional '+',
+// blanks, and at most one unit: b, or k to p with an optional i and b (KiB), or e with an i, a b or
+// both (EB). Anything else returns 0 and a *strconv.NumError with ErrSyntax. A size of math.MaxInt or
+// more returns 0 and one with ErrRange.
 func ParseByteSize(s string) (int, error) {
 	if !validSize(s) {
 		return 0, &strconv.NumError{Func: "ParseByteSize", Num: s, Err: strconv.ErrSyntax}
@@ -337,8 +341,8 @@ scan:
 		return 0
 	}
 
-	// The mantissa is a prefix of the digits, so the number lies in [mantissa, mantissa+1) * 10^shift;
-	// if both ends scale alike, so does it.
+	// The mantissa is a prefix of the digits, so the number lies in
+	// [mantissa, mantissa+1) * 10^shift. If both ends scale to the same size, so does the number.
 	shift := exp + int64(dropped) - int64(max(places, 0))
 	n := scaleMantissa(mantissa, shift, mult)
 	if inexact && n != scaleMantissa(mantissa+1, shift, mult) {
@@ -388,8 +392,8 @@ func scaleMantissa(mantissa uint64, shift int64, mult uint64) int {
 	return int(quotient)
 }
 
-// scaleDigits multiplies the digits of s[:end] by mult and keeps the product's digits from the
-// down-th on: the integer part, as the point is down places from the end.
+// scaleDigits multiplies the digits of s[:end] by mult and returns the integer part of the product.
+// The point is down places from the end, so that is every digit from the down-th on.
 func scaleDigits(s string, end int, down int64, mult uint64) int {
 	if down <= 0 {
 		return math.MaxInt

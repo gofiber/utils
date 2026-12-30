@@ -8,13 +8,10 @@ import (
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 )
 
-// ParseIPv4 parses a dotted-decimal IPv4 address into a netip.Addr. It
-// accepts exactly the IPv4 strings netip.ParseAddr does — four octets 0-255,
-// no leading zeros, nothing before or after — and reports ok=false for
-// everything else, including IPv6 forms. It never allocates, so []byte
-// callers skip both the string conversion and netip's error construction.
-//
-// IsIPv4 is the validate-only counterpart; it accepts the same strings.
+// ParseIPv4 parses a dotted-decimal IPv4 address into a netip.Addr, without
+// allocating. It accepts exactly the IPv4 strings netip.ParseAddr does: four
+// octets 0-255, no leading zeros, nothing before or after. IsIPv4 accepts the
+// same strings and only validates.
 func ParseIPv4[S byteSeq](s S) (netip.Addr, bool) {
 	var b [4]byte
 	n := len(s)
@@ -29,8 +26,9 @@ func ParseIPv4[S byteSeq](s S) (netip.Addr, bool) {
 		if i >= n {
 			return netip.Addr{}, false
 		}
-		// One to three digits, each read where it stands: a second digit after a zero is a
-		// leading zero, which netip rejects, and only a third can pass 255.
+		// One to three digits, read one by one. A digit after a zero makes that
+		// zero a leading one, which netip rejects, and only a third digit can
+		// take the value past 255.
 		first := s[i] - '0'
 		if first > 9 {
 			return netip.Addr{}, false
@@ -63,17 +61,13 @@ func ParseIPv4[S byteSeq](s S) (netip.Addr, bool) {
 	return netip.AddrFrom4(b), true
 }
 
-// ParseIPv6 parses an IPv6 address into a netip.Addr. It accepts exactly
-// the IPv6 strings netip.ParseAddr does — 16-bit hex fields, one optional
-// "::", an optional embedded dotted-decimal IPv4 tail, and an optional
-// non-empty "%zone" suffix — and reports ok=false for everything else,
-// including plain IPv4 forms (use ParseIPv4 for those). The parse itself
-// never allocates; only a present zone is materialized as a string because
-// netip.Addr stores zones as strings.
+// ParseIPv6 parses an IPv6 address into a netip.Addr. It accepts exactly the IPv6
+// strings netip.ParseAddr does, including an embedded IPv4 tail and a non-empty
+// "%zone" suffix, but not plain IPv4 forms (use ParseIPv4 for those). Only a zone
+// allocates, because netip.Addr stores zones as strings.
 //
-// IsIPv6 is the validate-only counterpart, but it follows net.ParseIP, which
-// rejects zones. The two therefore disagree on zoned input by design: prefer
-// ParseIPv6 when a zone is acceptable, IsIPv6 when it is not.
+// IsIPv6 only validates and follows net.ParseIP, which rejects zones. The two
+// therefore disagree on zoned input, and that is intended.
 func ParseIPv6[S byteSeq](s S) (netip.Addr, bool) {
 	n := len(s)
 	zone := bytes.IndexByte(unsafeconv.Bytes(s), '%')

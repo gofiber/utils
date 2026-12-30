@@ -8,15 +8,15 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// SplitHostPort splits "host:port", "[host]:port", and their %zone forms
-// with net.SplitHostPort's exact rules, reporting failure as ok == false
-// instead of a *net.AddrError; it accepts byte slices as well as strings,
-// and the parts alias hostport.
+// SplitHostPort splits "host:port" and "[host]:port", with or without a %zone,
+// by the exact rules of net.SplitHostPort. It reports failure as ok == false
+// instead of a *net.AddrError, and accepts byte slices as well as strings. Both
+// parts alias hostport.
 func SplitHostPort[S byteSeq](hostport S) (host, port S, ok bool) { //nolint:nonamedreturns // the two same-typed parts are only readable named
 	b := unsafeconv.Bytes(hostport)
 	if n := len(b); n >= 8 && n <= hostPortWordMax && b[0] != '[' {
-		// Without brackets the last colon must be the only ':', '[' or ']' there is: one pass
-		// over the words counts them.
+		// Without brackets, the last colon must be the only ':', '[' or ']' in the input. One
+		// pass over the words counts them.
 		count, last := 0, 0
 		i := 0
 		for ; i <= n-8; i += 8 {
@@ -60,14 +60,13 @@ func SplitHostPort[S byteSeq](hostport S) (host, port S, ok bool) { //nolint:non
 	return hostport[j:hostEnd], hostport[i+1:], true
 }
 
-// hostPortWordMax is the longest input the word pass takes. The IndexByte scans that take the
-// longer ones are vectorized and overtake it on a valid host:port: about level at 40 and at 48
-// bytes (-4% and +8%, neither significant), it costs 18% at 56, 123% at 128 and 214% at 255
-// (benchstat, ten layouts, Go 1.26, Xeon 2.1 GHz).
+// hostPortWordMax is the longest input the word pass takes. On longer ones the vectorized
+// IndexByte scans win. The two are about level at 40 and 48 bytes, and the word pass costs 18%
+// more at 56 bytes and 123% more at 128 (benchstat, ten layouts, Go 1.26, Xeon 2.1 GHz).
 const hostPortWordMax = 40
 
-// hostPortLanes flags the lanes of w that hold a ':', a '[' or a ']', exactly per lane. At cost
-// 78 of the inlining budget 80 it has no room for more.
+// hostPortLanes flags the lanes of w that hold a ':', a '[' or a ']'. Every lane is exact. Its
+// inlining cost is 78 out of a budget of 80, so there is no room for more.
 func hostPortLanes(w uint64) uint64 {
 	return swar.MatchByteMask(w, ':') | swar.MatchByteMask(w, '[') | swar.MatchByteMask(w, ']')
 }

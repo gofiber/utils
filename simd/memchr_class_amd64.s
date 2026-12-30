@@ -1,34 +1,23 @@
 // Adapted from the coregex project, https://github.com/coregx/coregex
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
-// Modified: legacy-SSE MOVD/MOVQ register moves replaced with VEX-encoded
-// VMOVD/VMOVQ to avoid AVX-SSE transition penalties on Intel CPUs, the
-// scalar tail loops replaced with one overlapping vector at the buffer end
-// for the MinLen+ inputs the Go dispatch guarantees, the per-range
-// clamp-and-compare classifier replaced with a nibble table lookup, the
-// 32-byte main loops replaced with 4x unrolled 128-byte blocks, and the
-// block test reduced to one compare over the four raw class values.
+// Modified: VEX-encoded register moves to avoid AVX-SSE transition penalties, a
+// nibble table lookup instead of one clamp-and-compare per range, 4x unrolled
+// 128-byte block loops, and an overlapping vector instead of the scalar tails.
 
 //go:build amd64
 
 #include "textflag.h"
 #include "block_align_amd64.h"
 
-// Classifying \w = [A-Za-z0-9_] with unsigned clamp-and-compare costs three
-// VPMINUB/VPMAXUB/VPCMPEQB triples plus a VPCMPEQB for '_' and three VPORs:
-// thirteen vector ops per 32 bytes, ten of them on the two general vector
-// ALU ports. A nibble table does the same job in six (five in the block
-// loops, which defer the compare to the reduced block value), and the two
-// VPSHUFBs it adds run on the otherwise idle shuffle port.
-//
-// The table splits each byte into its high and low nibble. Every high
+// Two nibble table lookups classify \w = [A-Za-z0-9_] in six vector ops per
+// 32 bytes, where one clamp-and-compare per range takes thirteen. Every high
 // nibble that contains word characters gets one bit:
 //
 //	0x3_ -> 0x01   0x4_ -> 0x02   0x5_ -> 0x04   0x6_ -> 0x08   0x7_ -> 0x10
 //
-// and each low-nibble entry carries the set of high-nibble rows in which
-// that low nibble is a word character, so a byte is a word character
-// exactly when lowTable[lo] & highTable[hi] != 0:
+// Each low-nibble entry has the bits of the high nibbles with which it makes a
+// word character, so a byte is one exactly when lowTable[lo] & highTable[hi] != 0:
 //
 //	lo 0x0        -> 0x15   ('0', 'P', 'p')
 //	lo 0x1..0x9   -> 0x1F   (digits and letters in every row)
@@ -36,22 +25,13 @@
 //	lo 0xB..0xE   -> 0x0A   ('K'..'N', 'k'..'n' only)
 //	lo 0xF        -> 0x0E   ('O', '_', 'o')
 //
-// Bytes >= 0x80 need no separate guard: VPSHUFB zeroes any lane whose
-// index byte has bit 7 set, so the low-nibble lookup already returns 0 for
-// them and they classify as non-word, matching the SWAR fallback.
+// VPSHUFB zeroes any lane whose index byte has bit 7 set, so bytes >= 0x80
+// classify as non-word without a guard of their own.
 //
-// Both kernels compute the same per-lane class value: the AND of the two
-// lookups, which is nonzero exactly in the word-character lanes. The
-// 32-byte paths compare it against zero at once, giving the "not a word
-// character" mask (0xFF per non-word lane) that VPMOVMSKB can extract;
-// memchrNotWord scans those bits directly and memchrWord inverts them
-// with a single NOTL. The block loops instead reduce the four raw class
-// values first and compare only the reduction: memchrNotWord takes the
-// per-lane minimum (zero exactly where some vector has a non-word lane),
-// memchrWord the per-lane OR (nonzero exactly where some vector has a
-// word lane). That is three reductions and one compare per block instead
-// of four compares and three reductions, and the four raw values stay
-// live so the (rare) hit path can still compare them one at a time.
+// The 32-byte paths compare the class values with zero at once. The block loops
+// first reduce the four raw values, with a per-lane minimum in memchrNotWord
+// and a per-lane OR in memchrWord, and compare only the result. The raw values
+// stay live for the rare hit path.
 
 // WORDBITS leaves in dst the class value of every lane of src: nonzero
 // for a word character, zero otherwise. t0 is scratch; dst may alias src.
@@ -62,8 +42,8 @@
 	VPSHUFB  src, Y0, dst; \
 	VPAND    t0, dst, dst
 
-// NOTWORD leaves in dst a mask with 0xFF in every lane of src that is NOT
-// a word character. t0 is scratch; dst may alias src.
+// NOTWORD leaves in dst a mask with 0xFF in every lane of src that is not a
+// word character. t0 is scratch; dst may alias src.
 #define NOTWORD(src, dst, t0) \
 	WORDBITS(src, dst, t0); \
 	VPCMPEQB Y3, dst, dst
@@ -87,15 +67,6 @@
 	VPXOR       Y3, Y3, Y3
 
 // func memchrWordAVX2(haystack []byte) int
-//
-// AVX2 implementation to find the first word character [A-Za-z0-9_].
-//
-// Parameters:
-//   haystack_base+0(FP)  - pointer to haystack (8 bytes)
-//   haystack_len+8(FP)   - length (8 bytes)
-//   haystack_cap+16(FP)  - capacity (8 bytes, unused)
-//   ret+24(FP)           - return value (8 bytes)
-//
 TEXT ·memchrWordAVX2(SB), NOSPLIT, $0-32
 	// Load parameters
 	MOVQ    haystack_base+0(FP), SI    // SI = haystack pointer
@@ -257,10 +228,8 @@ word_found_scalar:
 
 // func memchrNotWordAVX2(haystack []byte) int
 //
-// AVX2 implementation to find the first non-word character, the complement
-// of memchrWordAVX2. The nibble classifier already produces the non-word
-// mask directly, so this kernel skips the NOTL memchrWordAVX2 needs.
-//
+// The complement of memchrWordAVX2. The classifier already gives the non-word
+// mask, so no NOTL is needed.
 TEXT ·memchrNotWordAVX2(SB), NOSPLIT, $0-32
 	// Load parameters
 	MOVQ    haystack_base+0(FP), SI
@@ -339,7 +308,7 @@ notword_last32:
 notword_tail_loop:
 	MOVBLZX (SI), AX
 
-	// Check if NOT a word char (inverse of word_tail_loop logic)
+	// Look for a non-word char, the inverse of word_tail_loop.
 	// Word chars: [A-Z], [a-z], [0-9], '_'
 	// If it's a word char, skip; if not, found
 
@@ -368,7 +337,7 @@ notword_check_underscore_gap:
 	CMPB    AL, $95
 	JE      notword_is_word           // It's '_', skip
 
-	// Not a word char - found!
+	// Not a word char: found
 	JMP     notword_found_scalar
 
 notword_is_word:

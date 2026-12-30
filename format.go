@@ -8,9 +8,9 @@ import (
 // smallInts contains precomputed string representations for small integers 0-99
 var smallInts [100]string
 
-// smallSigned has the strings of -99 to 999, that of n at index n+smallBias: one unsigned
-// compare of that index tells whether n is in the table, whatever its sign. From 100 on they
-// are parts of digits3.
+// smallSigned holds the strings of -99 to 999, with n at index n+smallBias. One unsigned
+// compare of that index tells whether n is in the table, whatever its sign. From 100 on, the
+// strings are substrings of digits3.
 var smallSigned [smallBias + 1000]string
 
 const smallBias = 99
@@ -60,8 +60,8 @@ func formatUint8Slow(n uint8) string {
 	return string([]byte{n/100 + '0', (n/10)%10 + '0', n%10 + '0'})
 }
 
-// digits3 holds "000".."999" back to back, a hundred to a line: digits3[3*n:3*n+3] is n
-// zero-padded, and for n >= 100 its decimal string as it is, a substring that takes no allocation.
+// digits3 holds "000".."999" back to back, a hundred per line. digits3[3*n:3*n+3] is n
+// zero-padded, and for n >= 100 it is n's decimal string, taken without an allocation.
 const digits3 = "" +
 	"000001002003004005006007008009010011012013014015016017018019020021022023024025026027028029030031032033034035036037038039040041042043044045046047048049050051052053054055056057058059060061062063064065066067068069070071072073074075076077078079080081082083084085086087088089090091092093094095096097098099" +
 	"100101102103104105106107108109110111112113114115116117118119120121122123124125126127128129130131132133134135136137138139140141142143144145146147148149150151152153154155156157158159160161162163164165166167168169170171172173174175176177178179180181182183184185186187188189190191192193194195196197198199" +
@@ -77,9 +77,9 @@ const digits3 = "" +
 // decimalPairs holds "00".."99" back to back: decimalPairs[2*n:2*n+2] is n zero-padded.
 const decimalPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
 
-// Formatting works on 8-digit groups: digits8 turns a value below 1e8 into
-// eight zero-padded digit lanes (most significant first) with lane-parallel
-// divisions, and leading zeros are zero lanes found by a trailing-zero count.
+// Formatting works on 8-digit groups. digits8 turns a value below 1e8 into eight
+// zero-padded digit lanes (most significant first) with lane-parallel divisions,
+// and a trailing-zero count then finds the leading zeros, which are zero lanes.
 const (
 	digitZeros   = 0x3030303030303030 // '0' in every lane; digit lanes are below 16, so OR equals add
 	digitsBufLen = 24                 // three lane groups; 20 digits plus a sign fit
@@ -97,9 +97,9 @@ func digits8(n uint32) uint64 {
 	return q | (y-q*10)<<8                     // lane%10 into the upper byte
 }
 
-// digitsBuf is what uintToBuf fills, on a word boundary: its lane groups are stored and copied
-// out as words, and a byte array on its own may be laid out off one, next to the byte-sized
-// locals of its function, which costs AppendInt 7% (benchstat, Go 1.26, linux/amd64).
+// digitsBuf is the buffer uintToBuf fills. The zero-size field aligns it to a word, because
+// the lane groups are stored and copied out as words. A plain byte array can be unaligned,
+// which costs AppendInt 7% (benchstat, Go 1.26, linux/amd64).
 type digitsBuf struct {
 	_ [0]uint64
 	b [digitsBufLen]byte
@@ -133,8 +133,8 @@ func uintToBuf(buf *[digitsBufLen]byte, n uint64) int {
 	return bits.TrailingZeros64(z) >> 3
 }
 
-// uint32ToBuf is uintToBuf for a 32-bit value of nine or ten digits, which are two groups: its
-// callers write a single group themselves.
+// uint32ToBuf is uintToBuf for a 32-bit value of nine or ten digits, which is always two
+// groups. Callers write a single group themselves.
 func uint32ToBuf(buf *[16]byte, n uint32) int {
 	hi := n / digitsGroup // 1 to 42
 	binary.LittleEndian.PutUint64(buf[8:16], digits8(n-hi*digitsGroup)|digitZeros)
@@ -143,13 +143,11 @@ func uint32ToBuf(buf *[16]byte, n uint32) int {
 	return bits.TrailingZeros64(z) >> 3
 }
 
-// FormatUint formats a uint64 as a decimal string.
-// It is faster than strconv.FormatUint for most inputs, and allocates nothing below 1000: that
-// result is shared by every call and, from 100 on, part of the program's read-only data, so it
-// must not be written through an unsafe view such as UnsafeBytes gives.
+// FormatUint formats a uint64 as a decimal string, faster than strconv.FormatUint for most
+// inputs. Values below 1000 do not allocate: every call returns the same shared string, so
+// never write to it through an unsafe view such as UnsafeBytes.
 //
-// The test for the values below 1000 is all there is to the function itself, which is small
-// enough to be inlined: such a value costs its caller a compare and a load, and no call.
+// It only tests for those values itself, which keeps it small enough to inline.
 func FormatUint(n uint64) string {
 	if n < 1000 {
 		return smallSigned[n+smallBias]
@@ -157,11 +155,9 @@ func FormatUint(n uint64) string {
 	return formatUintRest(n)
 }
 
-// formatUintRest is FormatUint from 1000 on. It is small enough to be inlined into FormatUint
-// itself, which would then be too large to be inlined into its callers: it stays a call.
-//
-// Up to eight digits are one lane group, written here into a word of its own: a call of
-// uintToBuf would test for the group again and take a buffer of three.
+// formatUintRest is FormatUint from 1000 on. Inlined, it would make FormatUint too large
+// to inline into its own callers. It writes up to eight digits as a single word, without
+// uintToBuf's buffer of three.
 //
 //go:noinline
 func formatUintRest(n uint64) string {
@@ -176,10 +172,8 @@ func formatUintRest(n uint64) string {
 	return string(buf.b[i:])
 }
 
-// FormatInt formats an int64 as a decimal string.
-// It is faster than strconv.FormatInt for most inputs, and allocates nothing from -99 to 999:
-// that result is shared, as FormatUint's is, and must not be written either. It is inlined as
-// FormatUint is, with one compare for all of those values.
+// FormatInt formats an int64 as a decimal string, faster than strconv.FormatInt for most
+// inputs. Values from -99 to 999 do not allocate and return shared strings, as in FormatUint.
 func FormatInt(n int64) string {
 	if i := uint64(n) + smallBias; i < uint64(len(smallSigned)) {
 		return smallSigned[i]
@@ -187,8 +181,8 @@ func FormatInt(n int64) string {
 	return formatIntRest(n)
 }
 
-// formatIntRest is FormatInt below -99 and from 1000 on, with one lane group written here as
-// formatUintRest writes it, and a sign in front of it for a negative n.
+// formatIntRest is FormatInt below -99 and from 1000 on. Like formatUintRest, it writes a
+// single lane group itself, with a sign in front if n is negative.
 func formatIntRest(n int64) string {
 	if n >= 0 {
 		if n < digitsGroup {
@@ -215,7 +209,7 @@ func formatIntRest(n int64) string {
 	return string(buf.b[i:])
 }
 
-// FormatUint32 formats a uint32 as a decimal string, with FormatUint's shared results below 1000.
+// FormatUint32 formats a uint32 as a decimal string. Below 1000 it shares FormatUint's strings.
 func FormatUint32(n uint32) string {
 	if n < 1000 {
 		return smallSigned[n+smallBias]
@@ -223,7 +217,8 @@ func FormatUint32(n uint32) string {
 	return formatUint32Rest(n)
 }
 
-// formatUint32Rest is FormatUint32 from 1000 on, and a call as formatUintRest is.
+// formatUint32Rest is FormatUint32 from 1000 on, kept out of line for the same reason
+// as formatUintRest.
 //
 //go:noinline
 func formatUint32Rest(n uint32) string {
@@ -238,7 +233,7 @@ func formatUint32Rest(n uint32) string {
 	return string(buf.b[i:])
 }
 
-// FormatInt32 formats an int32 as a decimal string, with FormatInt's shared results from -99 to 999.
+// FormatInt32 formats an int32 as a decimal string. From -99 to 999 it shares FormatInt's strings.
 func FormatInt32(n int32) string {
 	if i := uint32(n) + smallBias; i < uint32(len(smallSigned)) {
 		return smallSigned[i]
@@ -301,8 +296,8 @@ var pow10 = [20]uint64{
 	1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
 }
 
-// uintDigits returns the number of decimal digits in n. It is loop-free so it
-// inlines into per-element sizing passes.
+// uintDigits returns the number of decimal digits in n. It has no loop, so it inlines into
+// per-element sizing passes.
 func uintDigits(n uint64) int {
 	if n < 10 {
 		return 1
@@ -335,7 +330,7 @@ func AppendUint(dst []byte, n uint64) []byte {
 		return append(dst, decimalPairs[2*n], decimalPairs[2*n+1])
 	}
 	if n < 10000 {
-		// Three or four digits, as a status code, a port or a year has: from the tables.
+		// Three or four digits, such as a status code, a port or a year, come from the tables.
 		if n < 1000 {
 			d := digits3[3*n : 3*n+3]
 			return append(dst, d[0], d[1], d[2])
@@ -350,8 +345,8 @@ func AppendUint(dst []byte, n uint64) []byte {
 // AppendInt appends the decimal string representation of n to dst.
 func AppendInt(dst []byte, n int64) []byte {
 	if n >= 0 {
-		// AppendUint's tests once more, and not a call of it: a status code or a port is not
-		// worth one.
+		// These repeat AppendUint's tests instead of calling it, because a status code or a
+		// port is not worth a call.
 		u := uint64(n)
 		if u < 100 {
 			if u < 10 {
@@ -388,29 +383,26 @@ func AppendInt(dst []byte, n int64) []byte {
 	}
 	l := len(dst)
 	if l >= cap(dst) {
-		// No room for the sign: appended on its own it would grow dst, to as little as 8 bytes,
-		// and the digits behind it would grow it a second time. The test is written as >= for
-		// the compiler, which then knows that the sign fits and appends it with no test of its
-		// own: a dst with room pays nothing for this one.
+		// No room for the sign. Appending it alone would grow dst, and the digits would then
+		// grow it a second time. The test uses >= so that the compiler knows the sign fits
+		// below and drops its own check there.
 		return appendIntGrow(dst, u)
 	}
-	// The sign's byte is reserved, not written, until it is known which array holds the result:
-	// a dst that has to grow keeps its spare capacity as it was.
+	// Reserve the sign's byte now and write it once it is known which array holds the result.
+	// That way a dst that has to grow keeps its spare capacity as it was.
 	dst = appendUintLong(dst[:l+1], u)
 	dst[l] = '-'
 	return dst
 }
 
-// appendUintLong is AppendUint from 10000 on, five digits and more. Where dst has room for them
-// they are stored into it as the lane groups they come in, two or three words that overlap
-// and that lie inside the result: no byte behind it is written, and nothing goes through a
-// buffer and a copy of a length that is only known then. Where dst has to grow, appendUintGrow
-// does that.
+// appendUintLong is AppendUint from 10000 on. If dst has room, the lane groups are stored
+// straight into it as two or three overlapping words, and no byte behind the result is written.
+// If dst has to grow, appendUintGrow takes over.
 func appendUintLong(dst []byte, n uint64) []byte {
 	l := len(dst)
 	if n < digitsGroup {
-		// Five to eight digits: one group, shifted to start at its first digit, as two 4-byte
-		// windows.
+		// Five to eight digits: one group, shifted to start at its first digit and stored as
+		// two 4-byte windows.
 		z := digits8(uint32(n))
 		skip := uint(bits.TrailingZeros64(z)) >> 3 & 3 // the zero lanes in front: up to three
 		end := l + 8 - int(skip)
@@ -426,8 +418,8 @@ func appendUintLong(dst []byte, n uint64) []byte {
 	hi := n / digitsGroup
 	low := digits8(uint32(n-hi*digitsGroup)) | digitZeros
 	if hi < digitsGroup {
-		// Nine to sixteen digits: the digits of the high group and the first of the low one
-		// are the first word, and the low group is the last.
+		// Nine to sixteen digits: the first word holds the digits of the high group and the
+		// start of the low one. The last word is the low group.
 		z := digits8(uint32(hi))
 		skip := uint(bits.TrailingZeros64(z)) >> 3 & 7
 		end := l + 16 - int(skip)
@@ -439,7 +431,7 @@ func appendUintLong(dst []byte, n uint64) []byte {
 		binary.LittleEndian.PutUint64(dst[end-8:end:end], low)
 		return dst
 	}
-	// Seventeen to twenty digits: a top group of one to four digits in front of two whole ones.
+	// Seventeen to twenty digits: a top group of one to four digits, then two whole groups.
 	top := hi / digitsGroup // at most 1844
 	mid := digits8(uint32(hi-top*digitsGroup)) | digitZeros
 	z := digits8(uint32(top))
@@ -455,8 +447,8 @@ func appendUintLong(dst []byte, n uint64) []byte {
 	return dst
 }
 
-// appendUintGrow is appendUintLong for a dst without room: the digits go through a buffer, and
-// append makes the room.
+// appendUintGrow is appendUintLong for a dst without room. The digits go through a buffer,
+// and append grows dst.
 //
 //go:noinline
 func appendUintGrow(dst []byte, n uint64) []byte {
@@ -465,9 +457,8 @@ func appendUintGrow(dst []byte, n uint64) []byte {
 	return append(dst, buf.b[i:]...)
 }
 
-// appendIntGrow is AppendInt for a negative value of five digits and more, of the magnitude n,
-// and a dst that is full: the sign and the digits go through the buffer together, and one
-// append makes the room for both.
+// appendIntGrow is AppendInt for a full dst and a negative value of five digits or more with
+// magnitude n. The sign and the digits go through the buffer together, so that dst grows once.
 //
 //go:noinline
 func appendIntGrow(dst []byte, n uint64) []byte {

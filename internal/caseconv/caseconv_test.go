@@ -40,13 +40,10 @@ func refFirstIndex(b []byte, lo, hi byte) int {
 	return -1
 }
 
-// assertCaseParity drives the whole interface over one input; the randomized and
-// fuzz tests share it.
-//
-// Expectations are computed before each call and src is compared against an
-// untouched copy after: the converters promise to read src only, and an illegal
-// write there is itself a case-fold, so a reference read afterwards would match
-// the corruption rather than catch it.
+// assertCaseParity runs the whole interface over one input. Expected results are
+// computed before each call. The converters must not write to src, and an
+// illegal write there would itself be a case fold, which a reference computed
+// afterwards would miss.
 func assertCaseParity(t *testing.T, src []byte) {
 	t.Helper()
 
@@ -70,8 +67,8 @@ func assertCaseParity(t *testing.T, src []byte) {
 		}
 	}
 
-	// The converters proper, for both kinds of input: the copy when a letter changes, and the
-	// input itself when none does.
+	// The converters themselves, for both kinds of input: a copy when a letter
+	// changes, the input itself when none does.
 	gotLower, gotUpper := ToLowerBytes(src), ToUpperBytes(src)
 	require.Equal(t, string(wantLower), string(gotLower), "ToLowerBytes(%q)", untouched)
 	require.Equal(t, string(wantUpper), string(gotUpper), "ToUpperBytes(%q)", untouched)
@@ -108,10 +105,8 @@ func Test_CaseConv_Randomized(t *testing.T) {
 }
 
 // Test_CaseConv_Lengths walks every length with the changing byte at every
-// position, so each word and block offset is the first change once and the
-// overlapping tail store meets every residue. The letter-free filler carries a
-// byte >= 0x80 every fourth offset: without MatchRangeMask's high-bit clear,
-// 0xE9 falsely matches 'a'..'z' and this fails.
+// position. The letter-free filler has a byte >= 0x80 in every word: without
+// MatchRangeMask's high-bit clear, 0xE9 falsely matches 'a'..'z' and this fails.
 func Test_CaseConv_Lengths(t *testing.T) {
 	t.Parallel()
 
@@ -141,12 +136,10 @@ func Test_CaseConv_Lengths(t *testing.T) {
 	}
 }
 
-// Test_ConvertFrom_PrefixIsTakenOnTrust pins the prefix skip, which no
-// in-contract equality oracle can see: there the skipped bytes are unchanged
-// either way. So these pass a first above the true first change -- the case the
-// doc warns mis-converts -- and fail if the alignment or prefix copy is dropped.
-// The results are not a clean unconverted prefix, because the overlapping tail
-// store folds src back over part of it.
+// Test_ConvertFrom_PrefixIsTakenOnTrust checks the prefix skip by passing a first
+// above the true first change, which the doc warns mis-converts. Calls within the
+// contract cannot show it, because there the skipped bytes are unchanged either
+// way. The overlapping tail store folds part of the prefix all the same.
 func Test_ConvertFrom_PrefixIsTakenOnTrust(t *testing.T) {
 	t.Parallel()
 
@@ -159,9 +152,9 @@ func Test_ConvertFrom_PrefixIsTakenOnTrust(t *testing.T) {
 	require.Equal(t, "AAAAAAAAB", string(ToUpperFrom([]byte("aaaaaaaab"), WordLen-1)))
 }
 
-// FuzzCaseConv is the property test AGENTS.md asks of bit-twiddling code; the
-// seeds pin the word and block boundaries and carry non-ASCII at word lengths
-// and above, where the kernels rather than the tables fold.
+// FuzzCaseConv is the property test AGENTS.md asks for in bit-twiddling code.
+// The seeds cover the word and block boundaries and have non-ASCII bytes at word
+// lengths and above, where the kernels do the folding instead of the tables.
 func FuzzCaseConv(f *testing.F) {
 	f.Add([]byte(""))
 	f.Add([]byte("a"))

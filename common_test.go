@@ -264,8 +264,8 @@ func Test_ConvertToBytes(t *testing.T) {
 	require.Equal(t, 100*1000, ConvertToBytes("100  k"))
 }
 
-// "5 kilobytes" used to be read as 5 KiB: the 'i' that makes a unit binary comes right after the
-// unit letter, and not at the start of a word.
+// "5 kilobytes" used to be read as 5 KiB. The 'i' that makes a unit binary
+// comes right after the unit letter and does not start a longer word.
 func Test_ConvertToBytes_UnitWords(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]int64{
@@ -572,7 +572,7 @@ func Test_ConvertToBytes_DroppedDigits(t *testing.T) {
 	}
 }
 
-// Test_ConvertToBytes_Long pins digit counts and exponents beyond any fixed width.
+// Test_ConvertToBytes_Long covers digit counts and exponents beyond any fixed width.
 func Test_ConvertToBytes_Long(t *testing.T) {
 	t.Parallel()
 
@@ -681,8 +681,8 @@ func FuzzConvertToBytes(f *testing.F) {
 	})
 }
 
-// parseByteSizeShape is ParseByteSize' grammar as a regexp: a number, blanks, and a unit if any. ASCII
-// classes, not (?i), which would fold the Kelvin sign into k.
+// parseByteSizeShape is ParseByteSize's grammar as a regexp: a number, blanks, and a
+// unit if any. It uses ASCII classes because (?i) would fold the Kelvin sign into k.
 var parseByteSizeShape = regexp.MustCompile(`^\+?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[ \t]*([bB]|[kKmMgGtTpP][iI]?[bB]?|[eE](?:[iI][bB]?|[bB]))?$`)
 
 // requireNumError requires err to be the *strconv.NumError ParseByteSize gives for in.
@@ -761,7 +761,8 @@ func Test_ParseByteSize_AgreesWithConvertToBytes(t *testing.T) {
 	}
 }
 
-// Test_ParseByteSize_Grammar holds ParseByteSize to the regexp over random strings, edits and short units.
+// Test_ParseByteSize_Grammar compares ParseByteSize with the regexp on random
+// strings, edits and short units.
 func Test_ParseByteSize_Grammar(t *testing.T) {
 	t.Parallel()
 	r := rand.New(rand.NewPCG(3, 9)) //nolint:gosec // deterministic test data

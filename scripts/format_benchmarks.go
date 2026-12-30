@@ -27,8 +27,8 @@ func formatBenchmarks(path string) error {
 		}
 	}
 
-	// One grid for every table. Per table would re-pad every existing row once and
-	// only narrows which table a refresh reflows, which is not worth that diff.
+	// One grid for every table. A grid per table would re-pad every existing row once and only
+	// limit which table a refresh reflows, which is not worth that diff.
 	widths := columnWidths(rows)
 	for i, r := range at {
 		lines[i] = padRow(rows[r], widths)

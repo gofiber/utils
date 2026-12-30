@@ -72,9 +72,9 @@ func durationToBuf(buf *[durationBufLen]byte, d time.Duration) int {
 	return w
 }
 
-// durationFrac writes the prec-digit fraction frac ending at buf[w] without
-// its trailing zeros (nothing at all when it is zero, the common case) and
-// returns the new offset.
+// durationFrac writes the prec-digit fraction frac so that it ends at buf[w],
+// without trailing zeros, and returns the new offset. For zero, the common
+// case, it writes nothing.
 func durationFrac(buf *[durationBufLen]byte, w int, frac uint64, prec int) int {
 	if frac == 0 {
 		return w

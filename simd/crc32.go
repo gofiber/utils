@@ -5,11 +5,11 @@ import (
 	"hash/crc32"
 )
 
-// CRC32 computes CRC-32 checksums of one polynomial. It runs fast for any of them, where hash/crc32
-// does for crc32.IEEE and crc32.Castagnoli only and takes a byte at a time for the rest. Make one with
-// NewCRC32 and keep it: it holds 8 KiB of tables. It is safe for concurrent use.
+// CRC32 computes CRC-32 checksums of one polynomial and is fast for any of them. hash/crc32 is only
+// fast for crc32.IEEE and crc32.Castagnoli and takes the rest a byte at a time. Make one with NewCRC32
+// and keep it, because it holds 8 KiB of tables. It is safe for concurrent use.
 type CRC32 struct {
-	// tables are those of slicing-by-8: tables[k][b] is the state of the byte b and k zero bytes.
+	// tables are the slicing-by-8 tables: tables[k][b] is the state after the byte b and k zero bytes.
 	tables [8][256]uint32
 	folds  crcFolds
 }
@@ -17,9 +17,9 @@ type CRC32 struct {
 // crcFoldMinLen is the shortest input the kernels take: the four 16-byte blocks they work on.
 const crcFoldMinLen = 64
 
-// crcFolds holds what moves a 16-byte block forward over the input without changing the checksum:
-// its two halves are multiplied by these and added to the block that they land on. far moves it 64
-// bytes, near 16.
+// crcFolds holds the constants that move a 16-byte block forward over the input without changing
+// the checksum. The two halves of the block are multiplied by them and added to the block they
+// land on. far moves a block 64 bytes and near moves it 16.
 type crcFolds struct {
 	far, near [2]uint64
 }
@@ -41,8 +41,8 @@ func NewCRC32(poly uint32) *CRC32 {
 	return c
 }
 
-// crcPower returns x^n mod poly in the bit order of the kernels, where a product of two reversed
-// numbers comes out one bit short: hence the shift.
+// crcPower returns x^n mod poly in the bit order of the kernels. A product of two reversed numbers
+// comes out one bit short there, which the shift makes up for.
 func crcPower(n int, poly uint32) uint64 {
 	r := uint32(1) << 31 // x^0, reversed as poly is
 	for range n {
@@ -55,7 +55,7 @@ func crcPower(n int, poly uint32) uint64 {
 func (c *CRC32) Checksum(p []byte) uint32 {
 	state := ^uint32(0)
 	if hasCLMUL && len(p) >= crcFoldMinLen {
-		// The kernel leaves 16 bytes with the checksum of all that it read.
+		// The kernel reduces all that it read to 16 bytes with the same checksum.
 		var rest [16]byte
 		n := len(p) &^ 15
 		crcFold(state, p[:n], &c.folds, &rest)
@@ -65,7 +65,7 @@ func (c *CRC32) Checksum(p []byte) uint32 {
 	return ^c.update(state, p)
 }
 
-// update takes state over p, eight bytes and one lookup for each of them a step.
+// update advances state over p, eight bytes per step with one lookup for each.
 func (c *CRC32) update(state uint32, p []byte) uint32 {
 	t := &c.tables
 	for ; len(p) >= 8; p = p[8:] {

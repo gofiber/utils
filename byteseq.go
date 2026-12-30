@@ -23,9 +23,9 @@ func EqualFold[S byteSeq](b, s S) bool {
 		return false
 	}
 
-	// The words are loaded in the condition that compares them. On lines of their own the two
-	// calls, which are inlined, each leave a one-byte no-op in the loop: the mark of an inlined
-	// call needs an instruction of its own line to ride on, and a load has the line of Load8.
+	// The loads sit inside the condition on purpose. The compiler marks each inlined call on an
+	// instruction from the call's own line, but a load belongs to Load8's line, so on a line of
+	// their own the two calls would each leave a one-byte no-op in the loop.
 	i := 0
 	for ; i <= n-8; i += 8 {
 		if x, y := swar.Load8(b, i), swar.Load8(s, i); x != y && !foldEqualWords(x, y) {
@@ -48,16 +48,16 @@ func EqualFold[S byteSeq](b, s S) bool {
 		return x == y || foldEqualWords(x, y)
 	}
 
-	// 1..3 bytes: the first, the middle and the last one cover them all.
+	// 1..3 bytes: the first, middle and last byte cover them all.
 	x := uint64(b[0]) | uint64(b[n>>1])<<8 | uint64(b[n-1])<<16
 	y := uint64(s[0]) | uint64(s[n>>1])<<8 | uint64(s[n-1])<<16
 	return x == y || foldEqualWords(x, y)
 }
 
-// HashFold returns a 64-bit hash of s in which ASCII letters are folded to one
-// case: strings that EqualFold reports equal hash equal. As there, only
-// 'A'..'Z' and 'a'..'z' fold. It is not cryptographic and takes no seed, so do
-// not use it for keys an attacker picks. Its values may change between releases.
+// HashFold returns a 64-bit hash of s that ignores ASCII case, so strings that
+// EqualFold reports equal have the same hash. Only 'A'..'Z' and 'a'..'z' fold.
+// The hash is not cryptographic and takes no seed, so do not use it for keys an
+// attacker picks. Its values may change between releases.
 func HashFold[S byteSeq](s S) uint64 {
 	n := len(s)
 	if n < 8 {
@@ -71,7 +71,7 @@ func HashFold[S byteSeq](s S) uint64 {
 		}
 		return hashFoldMix(swar.ToLowerWord(w)^hashFoldK0, hashFoldK1^uint64(n)<<56)
 	}
-	// Longer keys follow wyhash: 16 bytes per mix, the last 16 overlapping, a final mix with n.
+	// Longer keys follow wyhash: mix 16 bytes at a time, let the last 16 overlap, then mix in n.
 	h := hashFoldK2
 	for i := 0; n-i > 16; i += 16 {
 		w := s[i : i+16]
@@ -96,8 +96,8 @@ func hashFoldMix(a, b uint64) uint64 {
 }
 
 // TrimLeft removes all leading occurrences of the byte cutset from s. Unlike strings.TrimLeft,
-// cutset is a single byte, not a set. The result is a subslice of s, nil only if s is, where
-// bytes.TrimLeft returns nil when nothing is left.
+// cutset is a single byte, not a set. The result is a subslice of s and is nil only if s is;
+// bytes.TrimLeft returns nil whenever nothing is left.
 func TrimLeft[S byteSeq](s S, cutset byte) S {
 	lenStr, start := len(s), 0
 	for start < lenStr && s[start] == cutset {
@@ -107,8 +107,8 @@ func TrimLeft[S byteSeq](s S, cutset byte) S {
 }
 
 // Trim removes all leading and trailing occurrences of the byte cutset from s. Unlike
-// strings.Trim, cutset is a single byte, not a set. The result is a subslice of s, nil only if
-// s is, where bytes.Trim returns nil when nothing is left.
+// strings.Trim, cutset is a single byte, not a set. The result is a subslice of s and is nil
+// only if s is; bytes.Trim returns nil whenever nothing is left.
 func Trim[S byteSeq](s S, cutset byte) S {
 	i, j := 0, len(s)-1
 	for ; i <= j; i++ {
@@ -136,8 +136,8 @@ func TrimRight[S byteSeq](s S, cutset byte) S {
 }
 
 // TrimSpace removes leading and trailing ASCII whitespace (space, tab, LF, CR,
-// VT, FF) from s; unlike the stdlib, it leaves Unicode spaces alone. The result
-// is a subslice of s, nil only if s is.
+// VT, FF) from s. Unlike the stdlib, it leaves Unicode spaces alone. The result
+// is a subslice of s and is nil only if s is.
 func TrimSpace[S byteSeq](s S) S {
 	n := len(s)
 	if n == 0 {

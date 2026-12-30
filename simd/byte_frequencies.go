@@ -4,12 +4,11 @@
 
 package simd
 
-// byteFrequencies holds empirical byte frequency ranks derived from English
-// text, source code, and binary data samples. Lower rank means rarer byte,
-// which makes it a better anchor for a search prefilter. The approach
-// mirrors Rust's memchr crate (https://github.com/BurntSushi/memchr).
-// The table is unexported (read it through ByteRank) so callers cannot
-// mutate the ranking Memmem's prefilter selection depends on.
+// byteFrequencies ranks the byte values by how often they occur in samples of
+// English text, source code, and binary data. A lower rank means a rarer byte,
+// which makes a better search anchor. The approach mirrors Rust's memchr crate
+// (https://github.com/BurntSushi/memchr). The table is unexported so that
+// callers cannot change it; read it through ByteRank.
 var byteFrequencies = [256]byte{
 	// 0x00-0x0F: control characters (generally rare)
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0,
@@ -46,9 +45,8 @@ func ByteRank(b byte) byte {
 }
 
 // RareByteInfo describes the two rarest bytes of a needle, as selected by
-// SelectRareBytes. When the needle contains at least two distinct byte
-// values, Byte2 always differs from Byte1; only for empty, single-byte, or
-// all-identical needles do Byte2/Index2 equal Byte1/Index1.
+// SelectRareBytes. Byte2 and Index2 equal Byte1 and Index1 only if the needle
+// has no two distinct byte values.
 type RareByteInfo struct {
 	// Byte1 is the rarest byte found in the needle.
 	Byte1 byte
@@ -61,13 +59,11 @@ type RareByteInfo struct {
 	Index2 int
 }
 
-// SelectRareBytes returns the two rarest bytes of needle according to
-// ByteRank, preferring distinct byte values: whenever the needle contains
-// two distinct values, Byte2 is the rarest byte different from Byte1, so
-// duplicated occurrences of the rarest byte never crowd out a usable
-// second anchor. Memmem feeds the result to MemchrPair to build a highly
-// selective substring prefilter; it is exported so downstream code can
-// build its own prefilters the same way.
+// SelectRareBytes returns the two rarest bytes of needle according to ByteRank.
+// If the needle contains two distinct values, Byte2 is the rarest byte
+// different from Byte1, so repeats of the rarest byte never crowd out a second
+// anchor. Memmem passes the result to MemchrPair, and downstream code can build
+// its own prefilters the same way.
 func SelectRareBytes(needle []byte) RareByteInfo {
 	n := len(needle)
 	if n == 0 {

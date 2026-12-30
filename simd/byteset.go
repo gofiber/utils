@@ -3,13 +3,13 @@ package simd
 // ByteSet is a set of byte values to scan for, such as the characters that a grammar allows in a
 // token. Make one with NewByteSet and keep it. It is safe for concurrent use.
 //
-// Index and IndexNot take 32 bytes a step, whatever the set, with AVX2 or NEON from 8 bytes on.
-// Shorter inputs, and other CPUs, take a byte at a time. A step costs the same wherever in it the
-// scan ends: if most scans end within a few bytes, a loop over a table is faster.
+// With AVX2 or NEON, inputs of 8 bytes or more are scanned 32 bytes per step, whatever
+// the set. Others go one byte at a time. If most scans end within a few bytes, a loop
+// over a table is faster.
 type ByteSet struct {
-	// rows is member as the kernels look it up. The low four bits of a byte select an entry, and
-	// the high four a bit in it: in the first 16 entries for the bytes below 0x80, in the last 16
-	// for the others.
+	// rows is member in the form the kernels look up. The low four bits of a byte select an entry
+	// and the high four select a bit in it. Bytes below 0x80 use the first 16 entries and the
+	// others use the last 16.
 	rows   [32]byte
 	member [256]bool
 }
@@ -20,7 +20,7 @@ const (
 	insideSet  uint32 = 1<<32 - 1
 )
 
-// NewByteSet returns the set of the byte values that in reports true for.
+// NewByteSet returns the set of the byte values for which in returns true.
 func NewByteSet(in func(c byte) bool) *ByteSet {
 	s := new(ByteSet)
 	for c := range s.member {

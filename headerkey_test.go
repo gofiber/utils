@@ -61,7 +61,7 @@ func Benchmark_CanonicalHeaderKey(b *testing.B) {
 		{"custom-lower", "x-custom-request-id"},
 		{"canonical-short", "Host"},
 		{"canonical-long", "Access-Control-Allow-Origin"},
-		// A token byte that is no letter, digit or hyphen takes the table loop.
+		// A token byte other than a letter, digit or hyphen takes the table loop.
 		{"canonical-underscore", "X_request_id"},
 	}
 	for _, input := range inputs {

@@ -15,9 +15,6 @@ import (
 
 // Test_CaseFold_Randomized cross-checks utils.EqualFold and the bytes/strings
 // converters against the stdlib and a scalar ASCII fold over random inputs.
-// The other folding helpers live in search_test.go and headerkey_test.go, and
-// EqualFold is built on swar rather than internal/caseconv, so its assertions
-// here and in byteseq_test.go are the only ones pinning it to strings.EqualFold.
 func Test_CaseFold_Randomized(t *testing.T) {
 	t.Parallel()
 	rng := rand.New(rand.NewSource(42)) //nolint:gosec // deterministic test data
@@ -55,7 +52,7 @@ func Test_CaseFold_Randomized(t *testing.T) {
 		require.Equal(t, asciiFoldUpper(as), string(casebytes.UnsafeToUpper(append([]byte(nil), a...))))
 
 		// The strings in-place wrappers mutate their backing bytes, so hand
-		// each a string view over a private mutable copy — string(a) may
+		// each a string view over a private mutable copy. string(a) may
 		// reference read-only interned memory (e.g. 1-byte strings).
 		la := append([]byte(nil), a...)
 		require.Equal(t, asciiFoldLower(as), casestrings.UnsafeToLower(unsafeconv.UnsafeString(la)))
@@ -180,7 +177,8 @@ func Test_Case_StdlibParity(t *testing.T) {
 	}
 }
 
-// Test_Case_ASCIIOnly pins that case conversion stays in ASCII, where the stdlib maps every Unicode letter.
+// Test_Case_ASCIIOnly checks that case conversion stays in ASCII, where the
+// stdlib maps every Unicode letter.
 func Test_Case_ASCIIOnly(t *testing.T) {
 	t.Parallel()
 	for _, in := range []string{"\u00e9", "\u00c9", "\u0131", "\u212a", "\u00df", "\u01c5", "\u00e9 \u00c9 123 !", "\xff\xfe"} {
@@ -196,7 +194,8 @@ func Test_Case_ASCIIOnly(t *testing.T) {
 	}
 }
 
-// Test_CaseBytes_Aliasing pins that nothing to convert returns the argument itself, where bytes.ToLower copies.
+// Test_CaseBytes_Aliasing checks that an input with nothing to convert is
+// returned itself, where bytes.ToLower copies.
 func Test_CaseBytes_Aliasing(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{0, 1, 7, 8, 9, 31, 32, 33, 100} {

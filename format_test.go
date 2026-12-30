@@ -129,7 +129,7 @@ func Test_AppendInt_SmallNegativeCache(t *testing.T) {
 			require.Equal(t, expected, result)
 		})
 	}
-	// Verify boundary: -100 should NOT use the cache
+	// Boundary: -100 should not use the cache
 	t.Run("boundary/-100", func(t *testing.T) {
 		t.Parallel()
 		expected := strconv.AppendInt([]byte("prefix"), -100, 10)
@@ -345,8 +345,8 @@ func Benchmark_AppendInt(b *testing.B) {
 	}
 }
 
-// Test_Format_SmallAllocatesNothing is not parallel: AllocsPerRun needs nothing else allocating.
-// Up to 999, and down to -99, a decimal string is a piece of a table.
+// Test_Format_SmallAllocatesNothing is not parallel, because AllocsPerRun needs nothing else
+// to allocate. From -99 to 999, a decimal string is a piece of a table.
 func Test_Format_SmallAllocatesNothing(t *testing.T) {
 	var sink string
 	for _, n := range []int64{0, 7, 10, 99, 100, 200, 404, 999, -1, -99} {
@@ -402,7 +402,8 @@ func Test_UintDigits_IntDigits(t *testing.T) {
 	require.Equal(t, 19, intDigits(math.MaxInt64))
 }
 
-// Test_Format_Sweep pins the formatters to strconv over a dense sweep, every decimal and group boundary, and a random spread.
+// Test_Format_Sweep compares the formatters with strconv over a dense sweep, every decimal and
+// group boundary, and a random spread.
 func Test_Format_Sweep(t *testing.T) {
 	t.Parallel()
 	// The sweep runs hundreds of thousands of values, so it compares directly instead of through require.
@@ -473,10 +474,9 @@ func Test_Format_Sweep(t *testing.T) {
 	}
 }
 
-// AppendUint and AppendInt store five digits and more into dst as words where it has room for
-// them. With more room than the result takes, with exactly that and with one byte less, behind
-// a prefix: the prefix stays, the result is strconv's, it stays in the array that it fits in,
-// and no byte behind it is written, in capacity that may hold bytes of the caller's.
+// AppendUint and AppendInt store five digits or more into dst as words if it has room for them.
+// This appends behind a prefix, with room to spare, with exactly enough and with one byte less.
+// No byte behind the result may be written, because that capacity may hold the caller's data.
 func Test_Append_Capacity(t *testing.T) {
 	t.Parallel()
 	const (
@@ -542,15 +542,13 @@ func Test_Append_Capacity(t *testing.T) {
 	}
 }
 
-// Test_Append_GrowsOnce is not parallel: AllocsPerRun needs nothing else allocating. A dst
-// without room for a value grows once, whatever part of the value it still has room for, and
-// one with room for all of it does not grow. A sign appended on its own grows a full dst to as
-// little as 8 bytes, and the digits behind it would grow it a second time.
+// Test_Append_GrowsOnce is not parallel, because AllocsPerRun needs nothing else to allocate.
+// A dst without room for a value grows once, for the sign and the digits together, and one
+// with room does not grow.
 func Test_Append_GrowsOnce(t *testing.T) {
 	var sink []byte
 	backing := make([]byte, 64)
-	// What growing once allocates is measured, not assumed: it is what strconv takes to append
-	// to a dst that is full.
+	// Measure what growing once allocates: it is what strconv needs to append to a full dst.
 	full := backing[:8:8]
 	once := testing.AllocsPerRun(20, func() { sink = strconv.AppendInt(full, -1, 10) })
 	require.Equal(t, "-1", string(sink[8:]))

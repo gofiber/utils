@@ -60,8 +60,8 @@ func FuzzMemchrPair(f *testing.F) {
 		if got := MemchrPair(h, b1, b2, offset); got != want {
 			t.Fatalf("MemchrPair(%q, %#x, %#x, %d) = %d, want %d", h, b1, b2, offset, got, want)
 		}
-		// Pin the SWAR fallback directly: through the exported function it
-		// is only reachable below the AVX2 dispatch length on amd64 hosts.
+		// Check the SWAR fallback directly. On amd64 hosts the exported
+		// function only reaches it below the AVX2 dispatch length.
 		if offset >= 1 && len(h) > offset {
 			if got := memchrPairGeneric(h, b1, b2, offset); got != want {
 				t.Fatalf("memchrPairGeneric(%q, %#x, %#x, %d) = %d, want %d", h, b1, b2, offset, got, want)
@@ -75,11 +75,9 @@ func FuzzMemmem(f *testing.F) {
 	f.Add(bytes.Repeat([]byte("ab"), 100), []byte("aba"))
 	f.Add(bytes.Repeat([]byte{'a'}, 200), []byte("aab"))
 	f.Add([]byte{}, []byte{})
-	// Miss-budget handover seeds: every position is an anchor and the
-	// needle keeps mismatching, so memmemSingle (all-'z' needle) and
-	// memmemPaired ('zqe' over dense false pairs) both reach
-	// memmemFallback from the seed corpus alone — with the match absent
-	// and with it found only by the fallback.
+	// Miss-budget seeds: every position is an anchor and the needle keeps
+	// mismatching, so both memmemSingle (all-'z' needle) and memmemPaired
+	// ('zqe') reach memmemFallback, with the match absent or found only there.
 	f.Add(bytes.Repeat([]byte{'z'}, 200), append(bytes.Repeat([]byte{'z'}, 30), 'b'))
 	f.Add(bytes.Repeat([]byte("zqf"), 40), []byte("zqe"))
 	f.Add(append(bytes.Repeat([]byte("zqf"), 40), 'z', 'q', 'e'), []byte("zqe"))
@@ -118,10 +116,9 @@ func FuzzIsASCII(f *testing.F) {
 		if got := isASCIIGeneric(h); got != want {
 			t.Fatalf("isASCIIGeneric(%q) = %v, want %v", h, got, want)
 		}
-		// Check the index itself, not just its sign: the AVX2 kernel
-		// locates the byte by re-extracting four per-vector masks in
-		// address order, so a transposed arm returns a wrong-but-positive
-		// index that a consistency check with IsASCII cannot see.
+		// Check the index itself: the AVX2 kernel extracts four masks in
+		// address order, so a transposed arm returns a wrong index that a
+		// comparison with IsASCII cannot see.
 		wantFirst := refFirstNonASCII(h)
 		if got := FirstNonASCII(h); got != wantFirst {
 			t.Fatalf("FirstNonASCII(%q) = %d, want %d", h, got, wantFirst)
@@ -139,10 +136,9 @@ func FuzzIsASCII(f *testing.F) {
 	})
 }
 
-// FuzzMemchrClass covers the \w classifier, which the AVX2 kernels compute
-// from a hand-built pair of VPSHUFB nibble tables and the fallbacks from
-// SWAR range masks — two independent derivations of one character class,
-// so a table nibble that is wrong for some byte value shows up here.
+// FuzzMemchrClass covers the \w classifier. The AVX2 kernels use a hand-built
+// pair of nibble tables and the fallbacks SWAR range masks, so a wrong table
+// entry shows up as a difference.
 func FuzzMemchrClass(f *testing.F) {
 	f.Add([]byte("hello world"))
 	f.Add([]byte("________"))

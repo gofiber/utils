@@ -6,8 +6,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Test_ByteSet looks for bytes of one kind among bytes of the other, inside and outside of sets over
-// all 256 values. The planted ones go in from the end, so that the first of many has to be found.
+// Test_ByteSet looks for bytes in the set among bytes outside it and the other way round, for
+// sets over all 256 values. The bytes to find are planted from the end, so the scan has to return
+// the first of many.
 func Test_ByteSet(t *testing.T) {
 	t.Parallel()
 	for seed, size := range []int{0, 3, 60, 128, 200, 253, 256} {

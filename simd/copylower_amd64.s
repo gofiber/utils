@@ -2,8 +2,8 @@
 
 #include "textflag.h"
 
-// What LOWER adds to take 'A' to 'Z' to the top of the signed values, the value below those, and the case bit, each in
-// 16 lanes.
+// Three constants for LOWER, each in 16 lanes: what it adds to move 'A' to 'Z' to the top of the
+// signed range, the value just below those, and the case bit.
 DATA  lowerConsts<>+0(SB)/8, $0x2525252525252525
 DATA  lowerConsts<>+8(SB)/8, $0x2525252525252525
 DATA  lowerConsts<>+16(SB)/8, $0x6565656565656565
@@ -20,7 +20,7 @@ GLOBL lowerConsts<>(SB), RODATA|NOPTR, $48
 	PAND    X9, X5; \
 	POR     X5, v
 
-// MASK sets a bit of r for each lane of v that holds c, which X6 does in every lane. It uses X5.
+// MASK sets a bit of r for each lane of v that holds c. X6 has c in every lane. It uses X5.
 #define MASK(v, r) \
 	MOVO     v, X5;  \
 	PCMPEQB  X6, X5; \
@@ -119,7 +119,7 @@ qwords:
 	RET
 
 dwords:
-	// 4 to 7 bytes, likewise by four
+	// 4 to 7 bytes, the first and the last four in one vector
 	MOVL    (SI), BX
 	MOVL    -4(SI)(DX*1), R9
 	MOVL    R9, -4(DI)(DX*1)
@@ -137,7 +137,7 @@ dwords:
 	MOVL    AX, BX
 	ANDL    $0x0F, BX
 	SHRL    $4, AX
-	ANDL    $0x0F, AX // the upper half of X0 is zero, as c may be
+	ANDL    $0x0F, AX // the upper half of X0 is zero, which matches if c is zero
 	LEAQ    -4(DX), CX
 	SHLL    CX, AX
 	ORL     BX, AX
@@ -168,7 +168,8 @@ folded:
 	RET
 
 long:
-	// The last 16 bytes are loaded ahead, as a dst that src lies in overwrites them on the way.
+	// The last 16 bytes are loaded first, because the loop may overwrite them when dst overlaps
+	// src.
 	MOVOU -16(SI)(DX*1), X4
 	MOVOU (SI), X0
 	MOVOU 16(SI), X1

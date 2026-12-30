@@ -27,26 +27,25 @@ func buildJSONSafeTable() [256]bool {
 	return t
 }
 
-// AppendJSONString appends s to dst as a double-quoted JSON string. '<', '>' and '&' become
-// \u00XX, U+2028 and U+2029 are escaped, and each invalid UTF-8 byte becomes the six characters
-// \ufffd. That is byte-identical to json.Marshal of s through Go 1.26; from Go 1.27 Marshal writes
-// a raw U+FFFD for an invalid byte instead, and both decode to the same string. dst must not alias
-// s. One too small for an s of 7 bytes or more and its quotes grows once, to hold them, and with
-// the escapes as append does. Where dst has room for the result, nothing is written behind it.
+// AppendJSONString appends s to dst as a double-quoted JSON string. '<', '>', '&', U+2028 and
+// U+2029 are escaped, and each invalid UTF-8 byte becomes the escape \ufffd. The output is
+// byte-identical to json.Marshal of s through Go 1.26. From Go 1.27, Marshal writes a raw U+FFFD
+// for an invalid byte instead; both decode to the same string.
+//
+// dst must not alias s. If dst has room for the result, nothing is written behind it.
 func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 	bs := unsafeconv.Bytes(s)
 	n := len(bs)
-	// i is the first byte that needs anything, n if there is none, as in most inputs.
+	// i is the first byte that needs work, or n if there is none, as in most inputs.
 	i := 0
 	if n < 16 {
-		// Under 16 bytes, as a key and many a value have, the input is one or two words, read as
-		// windows that overlap. With nothing to escape they are stored behind the opening quote
-		// as they were read, and the closing one behind them: no append and no call to copy
-		// them. With something to escape in under 8 bytes of ASCII, or with anything else in
-		// under 4, the bytes are appended one at a time, by appendJSONShort.
+		// Under 16 bytes, like keys and many values, the input is one or two words, read as
+		// overlapping windows. If nothing needs escaping, the same words are stored between the
+		// quotes, with no append and no copy. appendJSONShort takes the rest under 4 bytes, and
+		// ASCII under 8, one byte at a time.
 		if n > 6 {
-			// An append takes 8 bytes at the least, which hold up to 6 and their quotes: only
-			// above that is there an allocation for Grow to save.
+			// append allocates at least 8 bytes, which hold 6 and their quotes, so Grow can only
+			// save an allocation above that.
 			dst = slices.Grow(dst, n+2)
 		}
 		dst = append(dst, '"')
@@ -55,7 +54,7 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 		case n == 0:
 			return append(dst, '"')
 		case n < 4:
-			// The first, the middle and the last byte are all there are.
+			// The first, middle and last byte cover them all.
 			b0, b1, b2 := bs[0], bs[n>>1], bs[n-1]
 			if jsonSafeTable[b0] && jsonSafeTable[b1] && jsonSafeTable[b2] {
 				if i = n; cap(dst)-l > n {
@@ -73,7 +72,7 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 				if w&swar.HighBits == 0 {
 					return appendJSONShort(dst, bs)
 				}
-				// Text outside ASCII is the loop's below, which reads runes without a call.
+				// Text outside ASCII goes to the loop below, which reads runes without a call.
 				if i = swar.FirstLane(m); i >= 4 {
 					i += n - 8
 				}
@@ -87,8 +86,8 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 				return dst[:l+n+1]
 			}
 		case !jsonSafeTable[bs[0]]:
-			// 8 to 15 bytes with a first one that needs something, as text outside ASCII starts
-			// with: i is 0, with no more read than that byte.
+			// 8 to 15 bytes whose first byte already needs work, as in text outside ASCII: i
+			// stays 0, and only that byte has been read.
 		default:
 			w0, w1 := swar.Load8(bs, 0), swar.Load8(bs, n-8)
 			if i = swar.FirstLane(jsonUnsafeMask(w0)); i == 8 {
@@ -105,8 +104,8 @@ func AppendJSONString[S byteSeq](dst []byte, s S) []byte {
 	} else {
 		dst = slices.Grow(dst, n+2)
 		dst = append(dst, '"')
-		// Two words per branch, and then the last two as they come: they may overlap each other
-		// and bytes seen before, which were clean.
+		// Two words per branch, then the last two. Those may overlap each other and bytes
+		// already seen to be clean.
 		found := false
 		for ; i <= n-16; i += 16 {
 			w := bs[i : i+16]
@@ -161,10 +160,8 @@ escape:
 				return append(dst, '"')
 			}
 		} else {
-			// A run of bytes of 0x80 or more is read here, rune by rune, without a scan for each
-			// and without a call: a well-formed rune is told from its bytes, and so are the two
-			// that are escaped. What is left is no rune, and its first byte becomes \ufffd, as
-			// each byte does that utf8.DecodeRune finds no rune at.
+			// Read a run of bytes >= 0x80 rune by rune, without a scan or a call for each. A byte
+			// that starts no well-formed rune becomes \ufffd, as it does for utf8.DecodeRune.
 			for {
 				switch {
 				case c >= 0xC2 && c <= 0xDF && i+1 < n && bs[i+1]&0xC0 == 0x80:
@@ -200,7 +197,7 @@ escape:
 				}
 			}
 		}
-		// On to the next byte that needs anything.
+		// Find the next byte that needs work.
 		for ; i <= n-8; i += 8 {
 			if m := jsonUnsafeMask(swar.Load8(bs, i)); m != 0 {
 				i += swar.FirstLane(m)
@@ -208,21 +205,21 @@ escape:
 			}
 		}
 		if start <= n-8 {
-			// The last word of an input with nothing escaped in its last 8 bytes so far. It
-			// overlaps bytes already scanned: they are shifted out, and the zero lanes that come
-			// in above the rest are flagged, so that the first of them is n.
+			// Nothing in the last 8 bytes has been escaped so far, so read them as one word.
+			// Bytes already scanned are shifted out. The zero lanes shifted in at the top get
+			// flagged, so if the rest is clean, the first of them gives n.
 			i += swar.FirstLane(jsonUnsafeMask(swar.Load8(bs, n-8) >> (8 * uint(8-n+i))))
 			continue
 		}
-		// A byte at a time: an input of under 8 bytes, or what follows an escape in the last 8,
-		// where another one is likely and a table lookup finds it for less than a word.
+		// One byte at a time for an input under 8 bytes, or after an escape in the last 8 bytes,
+		// where another one is likely and a table lookup finds it for less than a word costs.
 		for i < n && jsonSafeTable[bs[i]] {
 			i++
 		}
 	}
 	if l := len(dst); start == 0 && uint(n-4) < 4 && cap(dst)-l > n {
-		// 4 to 7 bytes of text with a rune in them and nothing to escape, stored as two windows
-		// as they are above, whether the rune stands at the end or not.
+		// 4 to 7 bytes with a rune in them and nothing to escape: store them as two windows, as
+		// above, wherever the rune is.
 		d := dst[l : l+n+1]
 		binary.LittleEndian.PutUint32(d, load4(bs, 0))
 		binary.LittleEndian.PutUint32(d[n-4:], load4(bs, n-4))
@@ -233,11 +230,9 @@ escape:
 	return append(dst, '"')
 }
 
-// appendJSONShort appends an s of under 8 bytes that is not ASCII with nothing to escape, and
-// the closing quote, to a dst that ends with the opening one. It appends a byte or a rune at a
-// time: so few cost less that way than the calls that copy what stands between two escapes, and
-// dst grows as it does with them. AppendJSONString sends it what has something to escape in
-// ASCII, and everything of under 4 bytes.
+// appendJSONShort appends an s under 8 bytes that is not plain ASCII, and the closing quote, to
+// a dst that ends with the opening quote. For so few bytes, one byte or rune at a time is
+// cheaper than a call to copy each stretch between two escapes.
 func appendJSONShort(dst, s []byte) []byte {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -264,7 +259,8 @@ func appendJSONShort(dst, s []byte) []byte {
 			}
 			continue
 		}
-		// A rune, one of the two that are escaped, or no rune, as in AppendJSONString's loop.
+		// A rune, one of the two that are escaped, or not a rune at all, as in
+		// AppendJSONString's loop.
 		switch left := len(s) - i; {
 		case c >= 0xC2 && c <= 0xDF && left > 1 && s[i+1]&0xC0 == 0x80:
 			dst = append(dst, c, s[i+1])
@@ -293,9 +289,9 @@ func plainRune3(c, c1, c2 byte) bool {
 	}
 	switch c {
 	case 0xE0:
-		return c1 >= 0xA0 // below it, an overlong form
+		return c1 >= 0xA0 // below that, an overlong form
 	case 0xED:
-		return c1 < 0xA0 // from it on, the surrogates
+		return c1 < 0xA0 // from there on, the surrogates
 	case 0xE2:
 		return c1 != 0x80 || c2|1 != 0xA9 // U+2028 and U+2029
 	}
@@ -309,22 +305,22 @@ func plainRune4(c, c1, c2, c3 byte) bool {
 	}
 	switch c {
 	case 0xF0:
-		return c1 >= 0x90 // below it, an overlong form
+		return c1 >= 0x90 // below that, an overlong form
 	case 0xF4:
-		return c1 < 0x90 // from it on, past U+10FFFF
+		return c1 < 0x90 // from there on, past U+10FFFF
 	}
 	return true
 }
 
-// jsonUnsafeMask flags lanes of w needing escaping or UTF-8 handling; exact only in and
-// below the first set lane, which is all the first-match scan uses.
+// jsonUnsafeMask flags the lanes of w that need escaping or UTF-8 handling. It is exact only up
+// to and including the first flagged lane, which is all a first-match scan uses.
 func jsonUnsafeMask(w uint64) uint64 {
-	// '"' and '&' differ in one bit, as '<' and '>' do: with that bit set, one test takes both.
+	// '"' and '&' differ in one bit, and so do '<' and '>'. With it set, one test covers both.
 	quoteAmp := (w | 0x04*swar.Ones) ^ ampLanes
 	angle := (w | 0x02*swar.Ones) ^ gtLanes
 	backslash := w ^ backslashLanes
-	// swar.ZeroLanes for each of the three, and its borrow for a lane below 0x20; a lane of 0x80
-	// or more has its top bit in w itself.
+	// This is swar.ZeroLanes for each of the three, plus the same borrow for lanes below 0x20.
+	// Lanes of 0x80 or more already have their top bit set in w.
 	return ((quoteAmp-swar.Ones)&^quoteAmp | (angle-swar.Ones)&^angle | (backslash-swar.Ones)&^backslash |
 		(w - 0x20*swar.Ones) | w) & swar.HighBits
 }

@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Test_CRC32 takes hash/crc32 as the reference for lengths on both sides of every step: the table
-// loop, the blocks of the folding kernels and what they leave.
+// Test_CRC32 compares with hash/crc32 at lengths on both sides of every step: the table loop, the
+// blocks of the folding kernels, and the bytes they leave.
 func Test_CRC32(t *testing.T) {
 	t.Parallel()
 	data := fill(1<<16, 1)

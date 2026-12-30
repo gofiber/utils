@@ -9,9 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// guardedTail returns a slice of n bytes whose final byte is the last
-// readable byte before an unmapped page. Reading
-// even one byte past the end faults.
+// guardedTail returns a slice of n bytes whose final byte is the last readable
+// byte before an unmapped page. Reading even one byte past the end faults.
 func guardedTail(t *testing.T, n int) []byte {
 	t.Helper()
 	pageSize := syscall.Getpagesize()

@@ -4,12 +4,12 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// CopyLowerMask copies src to dst, and to lower with its ASCII letters in lower case, and returns where c occurs in the
-// first 64 bytes of src: bit i is set if src[i] == c. A router gets from one pass the path it keeps, the form it
-// matches, and the slashes both are cut at.
+// CopyLowerMask copies src to dst, writes it to lower with its ASCII letters in lower case, and returns where c occurs
+// in the first 64 bytes of src: bit i is set if src[i] == c. One pass gives a router the path it keeps, the form it
+// matches, and the slashes to cut both at.
 //
-// It panics if dst or lower is shorter than src. dst may overlap src if it starts at the same address or a lower one;
-// lower must overlap neither. There are kernels for amd64 and arm64, which every CPU of theirs runs, whatever the length.
+// It panics if dst or lower is shorter than src. dst may overlap src if it starts at the same address or a
+// lower one; lower must overlap neither.
 func CopyLowerMask(dst, lower, src []byte, c byte) uint64 {
 	n := len(src)
 	if n > 0 {
@@ -38,8 +38,8 @@ func copyLowerMaskGeneric(dst, lower, src []byte, c byte) uint64 {
 		}
 		return mask
 	}
-	// The last word overlaps the one before it. It is loaded first, as a dst that src lies in overwrites it on the way,
-	// and stored to lower first, for a caller that reads lower from the front: see copyLowerKernel.
+	// The last word overlaps the one before it. It is loaded first, because the loop may overwrite it when dst overlaps
+	// src. It is stored to lower first for a caller that reads lower from the front: see copyLowerKernel.
 	end := n - swar.WordLen
 	last := swar.Load8(src, end)
 	swar.Store8(lower, end, swar.ToLowerWord(last))

@@ -8,21 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every kernel called here is self-bounding: it clamps its own vector
-// loops and finishes short remainders itself, so it may be called directly
-// with any length. A kernel that takes some lengths only, as its declaration
-// says, is tested in guard_test.go through the function that keeps to them.
+// These tests put the last byte of the input right before an unmapped page, so that
+// any over-read faults. With ordinary slices it would not show: Go rounds
+// allocations up to a size class, so a read past the end lands on zero-filled slack.
 //
-// An over-read does not show with ordinary slices — Go rounds allocations
-// up to a size class, so a read past the end lands on zero-filled slack and
-// the wrong answer never materializes. These tests place the last byte of
-// the input flush against an unmapped page, turning any over-read into a
-// fault instead of a silent success.
-//
-// countNonASCIIAVX2 is the reason this file exists: it is the one kernel
-// whose result depends on the trailing bytes, so it cannot use the
-// overlapping-window epilogue its siblings use, and an earlier version
-// looped while base < end and read whole vectors past the slice.
+// Every kernel called here takes any length. Those that do not are tested in
+// guard_test.go, through the function that keeps to their limits.
+// countNonASCIIAVX2 is the reason this file exists: it cannot finish with an
+// overlapping window as the others do, and an earlier version read whole
+// vectors past the slice.
 
 func Test_KernelsAreSelfBounding(t *testing.T) {
 	if !Accelerated() {
@@ -66,10 +60,9 @@ func Test_KernelsAreSelfBounding(t *testing.T) {
 	}
 }
 
-// Test_CountNonASCIIAVX2_CountsExactly pins the counting kernel's tail
-// handling: an over-read that happened to land on non-ASCII bytes would
-// inflate the count rather than fault, which the guard test alone cannot
-// distinguish from a correct scan of zero-filled slack.
+// Test_CountNonASCIIAVX2_CountsExactly checks the counting kernel's tail
+// handling, because an over-read that lands on non-ASCII bytes inflates the
+// count instead of faulting.
 func Test_CountNonASCIIAVX2_CountsExactly(t *testing.T) {
 	if !Accelerated() || !hasPOPCNT {
 		t.Skip("AVX2+POPCNT kernels not active on this CPU")

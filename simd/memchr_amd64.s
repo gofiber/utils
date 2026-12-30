@@ -1,13 +1,9 @@
 // Adapted from the coregex project, https://github.com/coregx/coregex
 // (package simd), Copyright (c) 2025 Andrey Kolkov and contributors,
 // MIT License. See the LICENSE file in this directory for the full text.
-// Modified: legacy-SSE MOVD/MOVQ register moves replaced with VEX-encoded
-// VMOVD/VMOVQ to avoid AVX-SSE transition penalties on Intel CPUs, the
-// scalar tail loops replaced with overlapping vector rescans of the final
-// window (a vector pair in memchrPairAVX2) for the MinLen+ inputs the Go
-// dispatch guarantees, and the 32-byte main loops replaced with 4x
-// unrolled 128-byte blocks that OR the per-vector masks together and
-// extract a single VPMOVMSKB per block.
+// Modified: VEX-encoded register moves to avoid AVX-SSE transition penalties,
+// 4x unrolled 128-byte block loops, and overlapping vector rescans of the final
+// window instead of scalar tails.
 
 //go:build amd64
 
@@ -16,42 +12,18 @@
 
 // The kernels below share one loop skeleton:
 //
-//   1. A 128-byte block loop, entered only while base <= end-128. Four
-//      vectors are compared in parallel, their match masks OR-ed together,
-//      and a single VPMOVMSKB tests all 128 bytes at once. The per-vector
-//      masks stay live, so the (rare) hit path re-extracts them in address
-//      order to locate the first match. This keeps the port-0-only
-//      VPMOVMSKB and the loop bookkeeping off the critical path: the block
-//      loop retires four 32-byte compares for the branch overhead of one.
-//   2. A 32-byte loop for the remainder, entered while base <= end-32.
-//   3. One overlapping 32-byte window ending at the buffer end for the
-//      last 1-31 bytes. Lanes before the current base were already
-//      resolved as non-matching, so the first set lane of the overlap
-//      always falls in the new bytes and BSF stays exact.
+//   1. A 128-byte block loop compares four vectors, ORs their masks and tests
+//      them all with a single VPMOVMSKB. The masks stay live, so that the rare
+//      hit path can extract them in address order to find the first match.
+//   2. A 32-byte loop takes the remainder.
+//   3. One overlapping window at the buffer end takes the last 1-31 bytes.
+//      Bytes before the current base are known not to match, so its first set
+//      lane is still the first match.
 //
-// Both loops test their bound at the bottom against a precomputed limit
-// pointer, so the steady state costs one ADDQ/CMPQ/JBE instead of the
-// LEAQ/CMPQ/JA/ADDQ/JMP the original 32-byte loops carried. Inputs shorter
-// than one vector — unreachable through the Go dispatch, which routes them
-// to the SWAR fallbacks — take the scalar tail loops.
+// The scalar tail loops only serve direct calls with less than one vector,
+// which the Go dispatch never makes.
 
 // func memchr2AVX2(haystack []byte, needle1, needle2 byte) int
-//
-// AVX2 kernel behind Memchr2 that searches for either of two bytes.
-// Uses parallel comparison with two broadcast vectors and combines results
-// with VPOR.
-//
-// Parameters (FP offsets, ABI0; the byte arguments are packed into
-// adjacent 1-byte slots after the 24-byte slice header, then padded to
-// align the return value):
-//   haystack_base+0(FP)  - pointer (8 bytes)
-//   haystack_len+8(FP)   - length (8 bytes)
-//   haystack_cap+16(FP)  - capacity (8 bytes, unused)
-//   needle1+24(FP)       - first needle (1 byte)
-//   needle2+25(FP)       - second needle (1 byte, then 6 bytes padding)
-//   ret+32(FP)           - return value (8 bytes)
-//
-// Total argument frame: 40 bytes (24 slice + 1 + 1 + 6 padding + 8 ret)
 TEXT ·memchr2AVX2(SB), NOSPLIT, $0-40
 	// Load parameters
 	MOVQ    haystack_base+0(FP), SI
@@ -193,20 +165,7 @@ found_scalar2:
 
 // func memchr3AVX2(haystack []byte, needle1, needle2, needle3 byte) int
 //
-// AVX2 kernel behind Memchr3 that searches for any of three bytes. Same
-// skeleton as memchr2AVX2 with a third broadcast/compare.
-//
-// Parameters (FP offsets, ABI0; byte arguments packed into adjacent 1-byte
-// slots after the slice header, then padded):
-//   haystack_base+0(FP)  - pointer (8 bytes)
-//   haystack_len+8(FP)   - length (8 bytes)
-//   haystack_cap+16(FP)  - capacity (8 bytes, unused)
-//   needle1+24(FP)       - first needle (1 byte)
-//   needle2+25(FP)       - second needle (1 byte)
-//   needle3+26(FP)       - third needle (1 byte, then 5 bytes padding)
-//   ret+32(FP)           - return value (8 bytes)
-//
-// Total argument frame: 40 bytes (24 slice + 3 + 5 padding + 8 ret)
+// memchr2AVX2 with a third needle.
 TEXT ·memchr3AVX2(SB), NOSPLIT, $0-40
 	// Load parameters
 	MOVQ    haystack_base+0(FP), SI
@@ -362,34 +321,10 @@ found_scalar3:
 
 // func memchrPairAVX2(haystack []byte, byte1, byte2 byte, offset int) int
 //
-// AVX2 implementation of paired-byte search. Finds positions where byte1
-// appears at position i and byte2 appears at position i+offset.
-//
-// Algorithm:
-//  1. Broadcast byte1 to YMM0, byte2 to YMM1
-//  2. For each 32-byte chunk at position p:
-//     - Load haystack[p:p+32], compare with byte1 → mask1
-//     - Load haystack[p+offset:p+offset+32], compare with byte2 → mask2
-//     - AND mask1, mask2 → combined mask (both bytes at correct distance)
-//  3. First set bit in combined mask is the answer
-//  4. The block loop runs the same AND over four chunk pairs at a time.
-//  5. The final 1-31 pair positions are rescanned with one overlapping
-//     vector pair whose second load ends exactly at the buffer end; pair
-//     positions before it are known non-matching, so BSF stays exact.
-//     Inputs with fewer than offset+32 bytes — unreachable through the Go
-//     dispatch — take a scalar loop instead.
-//
-// Parameters (FP offsets, ABI0; the byte arguments are packed into
-// adjacent 1-byte slots, then padded to align the int argument):
-//   haystack_base+0(FP)  - pointer (8 bytes)
-//   haystack_len+8(FP)   - length (8 bytes)
-//   haystack_cap+16(FP)  - capacity (8 bytes, unused)
-//   byte1+24(FP)         - first byte to find (1 byte)
-//   byte2+25(FP)         - second byte to find (1 byte, then 6 bytes padding)
-//   offset+32(FP)        - distance between byte1 and byte2 (8 bytes)
-//   ret+40(FP)           - return value (8 bytes)
-//
-// Total argument frame: 48 bytes (24 slice + 1 + 1 + 6 padding + 8 + 8 ret)
+// Finds the first position i with byte1 at i and byte2 at i+offset. Each step loads
+// 32 bytes at p and at p+offset, compares them with byte1 and byte2, and ANDs the
+// two masks. The final window is a vector pair whose second load ends at the buffer
+// end. The scalar loop only serves direct calls with fewer than offset+32 bytes.
 TEXT ·memchrPairAVX2(SB), NOSPLIT, $0-48
 	// Load parameters
 	MOVQ    haystack_base+0(FP), SI      // SI = haystack pointer
@@ -413,11 +348,8 @@ TEXT ·memchrPairAVX2(SB), NOSPLIT, $0-48
 	// Save start pointer
 	MOVQ    SI, DI                       // DI = haystack start
 
-	// Calculate limits:
-	// - We need 32 bytes at position p (for byte1 check)
-	// - We need 32 bytes at position p+offset (for byte2 check)
-	// - So we need p + offset + 32 <= length
-	// - Which means p <= length - offset - 32
+	// The last valid position is length - offset - 32, so that the byte2 load
+	// ends inside the buffer.
 	MOVQ    DX, R12                      // R12 = length
 	SUBQ    R10, R12                     // R12 = length - offset
 	SUBQ    $32, R12                     // R12 = length - offset - 32 (last valid p)
@@ -490,10 +422,8 @@ loop32_pair:
 	JBE     loop32_pair
 
 vector_tail_pair:
-	// Fewer than 32 pair positions remain past SI. If any do, rescan the
-	// final 32-position window based at R12 = base+len-offset-32: its second
-	// load ends exactly at the buffer end, and pair positions before SI are
-	// known non-matching.
+	// Fewer than 32 pair positions remain past SI. If any do, rescan the final
+	// window at R12, whose second load ends exactly at the buffer end.
 	LEAQ    (DI)(DX*1), R9               // R9 = buffer end
 	SUBQ    R10, R9                      // R9 = end of valid pair positions
 	CMPQ    SI, R9
@@ -527,7 +457,7 @@ tail_loop_pair:
 	// byte1 matches, check byte2
 	MOVBLZX (SI)(R10*1), CX              // CX = haystack[SI + offset]
 	CMPB    CL, BL                       // Compare with byte2
-	JE      found_scalar_pair            // Both match!
+	JE      found_scalar_pair            // Both match
 
 tail_next_pair:
 	INCQ    SI
@@ -555,7 +485,7 @@ found_in_block_pair:
 	VPMOVMSKB Y5, CX
 
 found_in_vector_pair:
-	// Match found in vector! CX contains mask
+	// Match found in the vector. CX contains the mask.
 	BSFL    CX, CX                       // CX = index of first set bit (0-31)
 	SUBQ    DI, SI                       // SI = offset from start to current chunk
 	ADDQ    SI, CX                       // CX = absolute index

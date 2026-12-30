@@ -27,7 +27,7 @@ jobs:
       hint: '`/bench-readme` or `/bench-readme-amd64` refresh the README benchmark numbers on this branch'
 
   bench-readme:
-    # Skipped outright on a newly opened pull request, so it takes no concurrency slot.
+    # Skipped on a newly opened pull request, so it takes no concurrency slot.
     if: github.event_name == 'issue_comment'
     # Grouped per command, so the arm64 and amd64 runs of one pull request do not
     # queue behind each other for up to 90 minutes.
@@ -45,9 +45,9 @@ jobs:
       timeout-minutes: 90
       # ARGS is sanitized upstream and has to split into separate flags here
       run: go run ./scripts -update $ARGS
-    # Same PAT the dependabot workflows use. It never meets pull request code (the
-    # job that runs the command has no credentials), and it is what lets the push
-    # reach a fork branch and start the repository's own checks.
+    # Same PAT the dependabot workflows use. Pull request code never gets it,
+    # because the job that runs the command has no credentials. The push needs it
+    # to reach a fork branch and to start the repository's own checks.
     secrets:
       push-token: ${{ secrets.PR_TOKEN }}
 
@@ -59,16 +59,16 @@ jobs:
     uses: gofiber/.github/.github/workflows/pr-command.yml@main
     with:
       command: bench-readme-amd64
-      # This pool hands out AMD EPYC and Intel Xeon under one label and moves the
-      # same benchmark by up to 2x between them. The Environment: header above each
-      # table records what ran, so a jump has something to be read against.
+      # This pool has AMD EPYC and Intel Xeon machines under one label, and the
+      # same benchmark can differ by up to 2x between them. The Environment: header
+      # above each table records which one ran, so check it when a number jumps.
       runs-on: blacksmith-4vcpu-ubuntu-2404
       paths: README.md
       commit-message: 'docs: refresh README benchmark numbers'
       timeout-minutes: 90
       run: go run ./scripts -update $ARGS
-    # Same PAT the dependabot workflows use. It never meets pull request code (the
-    # job that runs the command has no credentials), and it is what lets the push
-    # reach a fork branch and start the repository's own checks.
+    # Same PAT the dependabot workflows use. Pull request code never gets it,
+    # because the job that runs the command has no credentials. The push needs it
+    # to reach a fork branch and to start the repository's own checks.
     secrets:
       push-token: ${{ secrets.PR_TOKEN }}

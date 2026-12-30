@@ -19,7 +19,7 @@ var nonQuotable = simd.NewByteSet(func(c byte) bool {
 	return c == '\\' || c == '"' || (c < 0x20 && c != '\t') || c == 0x7f
 })
 
-// Dispatch below gates on simd.MinLen, the single source of truth for the AVX2 crossover.
+// Both functions below dispatch on simd.MinLen, the constant that sets the AVX2 crossover.
 
 // IsASCII reports whether s contains only ASCII bytes (no byte >= 0x80).
 // It mirrors simd.isASCIIGeneric; retune both together.
@@ -108,8 +108,9 @@ func IndexNonQuotable[S byteSeq](s S) int {
 	return -1
 }
 
-// nonQuotableMask is, like swar.ZeroLanes, exact in and below its first marked
-// lane, which is all IndexNonQuotable consumes.
+// nonQuotableMask marks the lanes IndexNonQuotable looks for. Like
+// swar.ZeroLanes, it can be wrong above the first marked lane, and
+// IndexNonQuotable only reads that one.
 func nonQuotableMask(w uint64) uint64 {
 	return controlLanes(w)&otherLanes(w, tabLanes) | swar.ZeroLanes(w^quoteLanes) | swar.ZeroLanes(w^backslashLanes)
 }

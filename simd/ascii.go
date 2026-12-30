@@ -33,9 +33,8 @@ func CountNonASCII(data []byte) int {
 	return countNonASCIIImpl(data)
 }
 
-// Pinned windows: loops reslice each word group with three indices so the
-// loads inside use constant offsets, whose bounds checks fold away; at a
-// variable index swar.Load8 checks against capacity, not the loop's length.
+// Pinned windows: loops reslice each word group with three indices, so the
+// loads inside use constant offsets and their bounds checks fold away.
 
 // isASCIIGeneric ORs words per group and tests once, since no index is needed.
 func isASCIIGeneric(data []byte) bool {

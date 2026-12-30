@@ -7,23 +7,16 @@ import (
 // hexFieldMaxLen is the number of hex digits an IPv6 field may hold.
 const hexFieldMaxLen = 4
 
-// IsIPv4 reports whether s is a dotted-decimal IPv4 address. It accepts
-// exactly what net.ParseIP accepts for the IPv4 case, without the net.IP slice,
-// so it makes no allocations. It is the validate-only spelling of ParseIPv4,
-// which accepts the same strings and also returns the address.
+// IsIPv4 reports whether s is a dotted-decimal IPv4 address. It accepts exactly what
+// net.ParseIP accepts for IPv4, without allocating. ParseIPv4 also returns the address.
 func IsIPv4(s string) bool {
 	_, ok := ParseIPv4(s)
 	return ok
 }
 
-// IsIPv6 reports whether s is an IPv6 address. It accepts exactly what
-// net.ParseIP accepts for the IPv6 case, without the net.IP slice, so it makes
-// no allocations. That excludes a "%zone" suffix, because net.ParseIP rejects
-// zones.
-//
-// ParseIPv6 follows netip.ParseAddr instead and does accept zones, so the two
-// disagree on zoned input by design. Callers relying on IsIPv6 to reject zones
-// must screen '%' themselves before substituting ParseIPv6.
+// IsIPv6 reports whether s is an IPv6 address. It accepts exactly what net.ParseIP
+// accepts for IPv6, without allocating. That rules out a "%zone" suffix, which
+// ParseIPv6 accepts, so check for '%' yourself before switching to it.
 func IsIPv6(s string) bool {
 	ellipsis := -1 // position of ellipsis in ip
 
@@ -40,14 +33,11 @@ func IsIPv6(s string) bool {
 	// Loop, parsing hex numbers followed by colon.
 	i := 0
 	for i < net.IPv6len {
-		// Hex field. Bounding the digit count is what rejects "00001":
-		// leading zeros hold the value below 0xFFFF however many of them
-		// there are, so a value-only bound lets an over-long field through.
-		// Four digits cannot exceed 0xFFFF, so no value check is needed.
+		// Hex field. The limit on the digit count is what rejects "00001": leading zeros keep its
+		// value below 0xFFFF, so a limit on the value alone would let it through.
 		//
-		// The first digit is told by its ranges, without a load from memory: it alone settles
-		// the shortest addresses, such as "::1", and most of what is no address. The digits
-		// behind it take one lookup each, where three range tests told them.
+		// The first digit is tested by range, which needs no load from memory. It alone settles
+		// the shortest addresses, such as "::1", and most input that is not an address.
 		if len(s) == 0 {
 			return false
 		}

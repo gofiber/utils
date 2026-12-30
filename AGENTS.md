@@ -4,18 +4,18 @@ Guidance for AI coding agents working in this repository.
 
 ## What this repository is
 
-gofiber/utils is a helper library for [Fiber](https://github.com/gofiber/fiber) and its middleware ecosystem. It exports fast, low-allocation helpers; the consumers live in other modules (fiber itself, middleware, user code).
+gofiber/utils exports fast, low-allocation helpers for [Fiber](https://github.com/gofiber/fiber), its middleware and user code. The callers live in those other modules, so most exported functions have none here.
 
 ## Reviewing and proposing API changes
 
-- Exported functions without in-module callers are by design. Do not argue that a new public function or package should move to `internal/` because grep finds no non-test usage inside this module. In-module usage counts say nothing about the value of the API; exporting helpers for downstream modules is the purpose of this repository.
-- Judge new exported API instead by: contract clarity (documented preconditions, aliasing rules, edge cases), test coverage (including property or fuzz tests for bit-twiddling code), naming consistency with the existing surface, and benchmark evidence for performance claims.
-- Additive API is not a SemVer break, but it is a long-term maintenance commitment. Call out sharp-edged contracts (unchecked preconditions, approximate results, unsafe memory semantics) explicitly so maintainers approve them consciously.
+- If grep finds no non-test usage of a public function or package here, that is expected. Do not suggest moving it to `internal/`.
+- Judge a new exported API by its contract (documented preconditions, aliasing rules, edge cases), its tests (including property or fuzz tests for bit-twiddling code), names that match the existing API, and benchmark evidence for performance claims.
+- Every exported function is a long-term maintenance commitment. Point out sharp-edged contracts (unchecked preconditions, approximate results, unsafe memory semantics), so that maintainers approve them knowingly.
 
 ## Conventions
 
-- Performance claims are verified with benchstat (base vs. head on the same machine, at least `-count=10`), never with single runs.
-- `make test` runs the suite with race detector and shuffle; `make lint` runs golangci-lint; `make format` applies gofumpt; `make benchfmt` aligns the benchmark tables in README.md and `make benchupdate` re-measures them.
-- README.md is a function catalog with benchmark blocks. New exported functions need a README section, and benchmark numbers for touched paths should be regenerated in the same run.
-- Each benchmark block starts with the `go test` command that produced it; `make benchupdate` re-runs that command and refreshes the values of the rows it reports, leaving rows it does not measure alone. A maintainer can trigger the same thing on a pull request by commenting `/bench-readme` (arm64) or `/bench-readme-amd64`.
-- Code, comments, commit messages, and PR text are always written in English.
+- Verify performance claims with benchstat (base vs. head on the same machine, at least `-count=10`), never with single runs. Compare several builds with `-ldflags=-randlayout=N`, because where the linker places a function can change its speed by up to 50%.
+- `make test` runs the suite with the race detector and shuffle, `make lint` runs golangci-lint, and `make format` applies gofumpt.
+- README.md is a function catalog with benchmark blocks. New exported functions need a short README section.
+- Each benchmark block starts with the `go test` command that produced it. `make benchupdate` re-runs it and refreshes the rows it reports, and `make benchfmt` aligns the tables. Regenerate the numbers for the code you touched in the same run. On a pull request, a maintainer can do that by commenting `/bench-readme` (arm64) or `/bench-readme-amd64`.
+- Write code, comments, commit messages, and PR text in English.

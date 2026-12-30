@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// assertIPGrammarParity ties IsIPv4/IsIPv6 to net.ParseIP and the netip-based parsers.
+// assertIPGrammarParity compares IsIPv4/IsIPv6 with net.ParseIP and the
+// netip-based parsers.
 func assertIPGrammarParity(t *testing.T, s string) {
 	t.Helper()
 
@@ -46,8 +47,9 @@ func Test_IsIP_Parity(t *testing.T) {
 	}
 }
 
-// Test_IsIPv6_HexFieldDigitCap covers fields over four hex digits whose value still fits in 0xFFFF:
-// a value-only bound accepted them, net.ParseIP does not.
+// Test_IsIPv6_HexFieldDigitCap covers fields over four hex digits whose value
+// still fits in 0xFFFF. A limit on the value alone accepted them, but
+// net.ParseIP does not.
 func Test_IsIPv6_HexFieldDigitCap(t *testing.T) {
 	t.Parallel()
 

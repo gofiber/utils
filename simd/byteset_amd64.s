@@ -3,11 +3,10 @@
 #include "textflag.h"
 #include "block_align_amd64.h"
 
-// OUTSIDE leaves 0xFF in the lanes of v whose byte is not in the set, and 0 in the others. A byte is
-// in the set if the entry of its low four bits has the bit of its high four. There are two tables
-// of entries, for the bytes below 0x80 and for the rest: VPSHUFB gives 0 for an index with the top
-// bit set, so each table answers for its half, and flipping that bit is all it takes to select the
-// other one.
+// OUTSIDE leaves 0xFF in the lanes of v whose byte is not in the set, and 0 in the others. The low
+// four bits of a byte select an entry and the high four a bit in it. VPSHUFB gives 0 for an index
+// with the top bit set, so one table answers for the bytes below 0x80 and the other, with that bit
+// flipped, for the rest.
 //
 // Y0 and Y1 are the tables, Y2 the bits, Y3 0x0F and Y4 0x80 in every lane, Y5 zero.
 #define OUTSIDE(v) \
@@ -29,7 +28,8 @@
 
 // func byteSetScan(p []byte, rows *[32]byte, want uint32) int
 //
-// The shuffles bound this loop, so it takes one vector a step where the other scans take four.
+// The shuffles are the bottleneck of this loop, so it takes one vector per step where the
+// other scans take four.
 TEXT ·byteSetScan(SB), NOSPLIT, $0-48
 	MOVQ    p_base+0(FP), SI
 	MOVQ    p_len+8(FP), DX
@@ -78,8 +78,8 @@ found:
 short:
 	CMPQ    DX, $16
 	JB      tiny
-	// The first 16 bytes and the last 16, which overlap them, as one vector. The last are loaded on
-	// their own, since QEMU 8.2 reads 32 bytes for a VINSERTI128 from memory.
+	// The first 16 bytes and the last 16, which overlap them, as one vector. The last 16 are loaded
+	// on their own, because QEMU 8.2 reads 32 bytes for a VINSERTI128 from memory.
 	VMOVDQU (SI), X6
 	VMOVDQU -16(R8), X7
 	VINSERTI128 $1, X7, Y6, Y6
@@ -97,7 +97,7 @@ done:
 	RET
 
 tiny:
-	// The same with 8 to 15 bytes, in the lower half. The upper one holds no input.
+	// The same for 8 to 15 bytes, in the lower half. The upper half holds no input.
 	VMOVQ   (SI), X6
 	VPINSRQ $1, -8(R8), X6, X6
 	OUTSIDE(Y6)

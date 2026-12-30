@@ -16,18 +16,20 @@ import (
 	"github.com/gofiber/utils/v2/internal/unsafeconv"
 )
 
-// UnsafeString returns a string sharing the memory of b, without allocation; changing b changes it.
+// UnsafeString returns a string that shares b's memory, without allocating.
+// Changing b changes it.
 func UnsafeString(b []byte) string {
 	return unsafeconv.UnsafeString(b)
 }
 
-// UnsafeBytes returns a byte slice sharing the memory of s, without allocation, to be read only: a
-// write faults for a literal and alters any other string. CopyBytes gives one to write.
+// UnsafeBytes returns a byte slice that shares the memory of s, without
+// allocating. Only read it: a write faults if s is a literal and alters any
+// other string. Use CopyBytes for a writable copy.
 func UnsafeBytes(s string) []byte {
 	return unsafeconv.UnsafeBytes(s)
 }
 
-// CopyString returns a copy of s, unaffected by later changes to a buffer that s views.
+// CopyString returns a copy of s that later changes to a buffer behind s do not affect.
 func CopyString(s string) string {
 	// #nosec G103
 	return string(UnsafeBytes(s))
@@ -51,10 +53,11 @@ func ByteSize(bytes uint64) string {
 	return formatByteSize(bytes)
 }
 
-// formatByteSize is ByteSize for a size above zero, apart so that the zero case inlines.
+// formatByteSize is ByteSize for sizes above zero. It is separate so that the
+// zero case inlines.
 func formatByteSize(bytes uint64) string {
-	// Written right to left on the stack, so the string is allocated at its own length: the
-	// longest, 1023.9KB, is 8 bytes.
+	// Write right to left into a stack buffer, so the string is allocated at
+	// its exact length. The longest result, 1023.9KB, is 8 bytes.
 	var buf [8]byte
 	i := len(buf) - 1
 	buf[i] = 'B'
@@ -62,7 +65,7 @@ func formatByteSize(bytes uint64) string {
 	exp := (bits.Len64(bytes) - 1) / 10 // 0 for B, 1 for KB, ... 6 for EB
 	if exp > 0 {
 		div := uint64(1) << (10 * exp)
-		// Tenths of the unit, rounded half up. No uint64 overflows:
+		// Tenths of the unit, rounded half up. This cannot overflow a uint64:
 		// (bytes%div)*10 + div/2 stays below 1.21e19.
 		scaled := (bytes/div)*10 + ((bytes%div)*10+div/2)/div
 		if scaled >= 1024*10 {
@@ -87,10 +90,13 @@ func formatByteSize(bytes uint64) string {
 	return string(buf[i:])
 }
 
-// ToString converts arg to a string. A time.Time, alone or in a slice or array, uses timeFormat[0],
-// else "2006-01-02 15:04:05"; a *time.Time is formatted by its String method instead. An Error or
-// String method that panics on a nil pointer gives "<nil>", as in fmt; any other panic propagates,
-// where fmt prints %!v(PANIC=…).
+// ToString converts arg to a string.
+//
+// A time.Time, alone or in a slice or array, is formatted with timeFormat[0], or as
+// "2006-01-02 15:04:05" without one. A *time.Time uses its String method instead.
+//
+// An Error or String method that panics on a nil pointer gives "<nil>", as in fmt. Any other panic
+// propagates, where fmt would print %!v(PANIC=…).
 func ToString(arg any, timeFormat ...string) string {
 	switch v := arg.(type) {
 	case int:
@@ -215,8 +221,9 @@ func ToString(arg any, timeFormat ...string) string {
 	}
 }
 
-// formatFloat is strconv.FormatFloat(v, 'f', -1, bitSize). A whole number below the limit, up to
-// which the float type holds every integer, is its own shortest form.
+// formatFloat is strconv.FormatFloat(v, 'f', -1, bitSize). Below limit the
+// float type holds every integer, so a whole number there is its own shortest
+// form and can go through FormatInt.
 func formatFloat(v float64, bitSize int) string {
 	limit := float64(1 << 53)
 	if bitSize == 32 {
@@ -230,7 +237,8 @@ func formatFloat(v float64, bitSize int) string {
 	return strconv.FormatFloat(v, 'f', -1, bitSize)
 }
 
-// formatDateTime is t.Format(time.DateTime) by way of RFC 3339, for which time has a fast path.
+// formatDateTime is t.Format(time.DateTime) by way of RFC 3339, which package
+// time formats faster.
 func formatDateTime(t time.Time) string {
 	var buf [len(time.RFC3339) + 8]byte
 	b := t.AppendFormat(buf[:0], time.RFC3339)
@@ -241,8 +249,9 @@ func formatDateTime(t time.Time) string {
 	return string(b[:len(time.DateTime)])
 }
 
-// toStringReflect is ToString's reflection fallback, apart so ToString's frame stays small: 336 bytes
-// of locals against 472, and /int64 and /string run 15% and 13% faster (benchstat -count=10, Xeon 2.3 GHz).
+// toStringReflect is ToString's reflection fallback. Keeping it separate cuts
+// ToString's locals from 472 to 336 bytes and makes /int64 and /string 15% and
+// 13% faster (benchstat -count=10, Xeon 2.3 GHz).
 func toStringReflect(arg any, timeFormat []string) string {
 	rv := reflect.ValueOf(arg)
 	if !rv.IsValid() {
@@ -298,8 +307,9 @@ func nilPointerReflect(v any) bool {
 	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
-// nilReceiverString calls method, the Error or String of arg, whose data word is nil: if it
-// panics, a nil pointer gives "<nil>", as in fmt, and any other value its panic back.
+// nilReceiverString calls method, the Error or String method of an arg whose
+// data word is nil. If method panics and arg is a nil pointer, the result is
+// "<nil>", as in fmt. For any other value the panic is raised again.
 func nilReceiverString(arg any, method func() string) (s string) { //nolint:nonamedreturns // the deferred recover sets the result
 	defer func() {
 		if r := recover(); r != nil {

@@ -2,11 +2,12 @@
 
 #include "textflag.h"
 
-// Folding as in Intel's "Fast CRC Computation for Generic Polynomials Using PCLMULQDQ Instruction":
-// the input is reduced to 16 bytes with the same checksum, four blocks of 16 at a time and then one.
+// Folding as in Intel's "Fast CRC Computation for Generic Polynomials Using PCLMULQDQ
+// Instruction": the input is reduced to 16 bytes with the same checksum, first four 16-byte blocks
+// at a time and then one.
 
-// FOLD moves the block in acc forward by the distance that k stands for and adds next, the block
-// there. t is scratch.
+// FOLD moves the block in acc forward by the distance that k stands for and adds next, the block at
+// that place. t is scratch.
 #define FOLD(k, acc, next, t) \
 	MOVOA     acc, t;        \
 	PCLMULQDQ $0x00, k, acc; \

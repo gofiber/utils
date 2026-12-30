@@ -140,7 +140,8 @@ func ParseUint8[S byteSeq](s S) (uint8, error) {
 	return uint8(n), err
 }
 
-// isEightDigits is exact: a lane >= 0xFA can carry into its neighbor but fails its own high-nibble test.
+// isEightDigits is exact. A lane >= 0xFA can carry into its neighbor, but it fails its
+// own high-nibble test.
 func isEightDigits(w uint64) bool {
 	const (
 		highNibbles = 0xF0F0F0F0F0F0F0F0
@@ -172,7 +173,7 @@ func parse8Digits(w uint64) uint64 {
 	return ((w&pairMask)*mul1 + (w>>16&pairMask)*mul2) >> 32
 }
 
-// parse8Lanes is parse8Digits for lanes that hold the values of the digits and not their bytes.
+// parse8Lanes is parse8Digits for lanes that hold digit values instead of digit bytes.
 func parse8Lanes(w uint64) uint64 {
 	const (
 		pairMask = 0x000000FF000000FF
@@ -186,24 +187,21 @@ func parse8Lanes(w uint64) uint64 {
 // fourZeros is '0' in each lane of a 4-byte window.
 const fourZeros = 0x30303030
 
-// tailLanes[n] keeps the last n lanes of a word, which are its n last digits, and clears the
-// ones before them: a word that ends an input starts with digits that the word before it had.
+// tailLanes[n] keeps the last n lanes of a word, which hold its last n digits, and clears the
+// rest. The word that ends an input starts with digits that the word before it already had.
 var tailLanes = [16]uint64{
 	1: 0xFF << 56, 2: 0xFFFF << 48, 3: 0xFFFFFF << 40, 4: 0xFFFFFFFF << 32,
 	5: 0xFFFFFFFFFF << 24, 6: 0xFFFFFFFFFFFF << 16, 7: 0xFFFFFFFFFFFFFF << 8, 8: 0xFFFFFFFFFFFFFFFF,
 }
 
-// lanes4to7 has the values of k digits, 4 to 7 of them, in the top k lanes of a word, behind
-// zeros: lo is the window of their first four and hi that of their last four, which hold the
-// same digits where they overlap. hi takes the top four lanes, and lo is shifted to end where
-// hi does, so that the lanes they share get the same value twice. This is one shift by a count
-// that depends on k, where putting the windows side by side first and '0's below them took
-// three.
+// lanes4to7 puts the values of k digits, 4 to 7 of them, into the top k lanes of a word, with
+// zeros in the lanes below. lo is the window of the first four digits and hi that of the last
+// four. Where they overlap, both give the same lanes the same values.
 func lanes4to7(lo, hi uint32, k int) uint64 {
 	return uint64(lo-fourZeros)<<(8*uint(8-k)) | uint64(hi-fourZeros)<<32
 }
 
-// intKind is the parser that parseInteger reads for. Its lowest bit is set for a signed one.
+// intKind says which parser parseInteger is reading for. Its lowest bit is set for the signed ones.
 type intKind uint8
 
 const (
@@ -221,25 +219,23 @@ const (
 	kindInt8           = kindUint8 | kindSigned
 )
 
-// parseInteger parses s into an integer of at most maxRange and, for a signed kind, of at least
-// -maxRange-1, as strconv.ParseUint and strconv.ParseInt do in base 10 but for the zero result of
-// an error. It returns the two's-complement bits, which each parser above converts to its own
-// type: they are plain forwarding calls to this one body.
+// parseInteger parses s into an integer of at most maxRange and, for a signed kind, at least
+// -maxRange-1. It matches strconv in base 10, except that an error comes with a zero result. It
+// returns the two's-complement bits, which the parsers above convert to their own types.
 //
-// The body holds what nearly every input is, 1 to 20 digits or a sign and up to 8, and the
-// errors of such an input, which it makes where it ends. It calls nothing before that, so that
-// it keeps none of its arguments for after a call.
+// The body handles 1 to 20 digits, or a sign and up to 19. It calls nothing before it has the
+// result or the kind of error, so it never has to keep its arguments for after a call.
 func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error) {
 	if kind&kindSigned != 0 && len(s) > 0 {
-		// One test of the first byte tells the input that most are, which starts with a digit,
-		// from one with a sign and from one that is no number.
+		// One test of the first byte separates the common input, which starts with a digit,
+		// from one with a sign and from one that is not a number.
 		if c := s[0]; c-'0' > 9 {
 			if len(s) == 1 || c != '-' && c != '+' {
 				goto syntax
 			}
-			// The digits after a sign are read here and not below, from s[1:], where the words of an
-			// input without a sign would wait for this test: up to 19, which a uint64 holds. More
-			// of them are parseIntegerRest's.
+			// The digits after a sign are read here, from s[1:]. Reading them below would make the
+			// words of an input without a sign wait for this test. A uint64 holds up to 19 digits,
+			// and parseIntegerRest takes any more.
 			t := s[1:]
 			k := len(t)
 			if k > 19 {
@@ -257,8 +253,8 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 				w := swar.Load8(t, 0)
 				n, ok = parse8Digits(w), isEightDigits(w)
 			default:
-				// 9 to 19 digits: one or two words, and a last one that starts with digits that
-				// were read before it.
+				// 9 to 19 digits: one or two words, then a last one that starts with
+				// digits already read.
 				w := swar.Load8(t, 0)
 				n, ok = parse8Digits(w), isEightDigits(w)
 				left := k - 8
@@ -271,7 +267,8 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 				n, ok = n*pow10[left&15]+parse8Lanes((w-digitZeros)&tailLanes[left&15]), ok && isEightDigits(w)
 			}
 			if !ok {
-				// A byte that is no digit, behind too few digits to be out of range first: see below.
+				// A non-digit. It is a syntax error unless enough digits come before it to be
+				// out of range first: see below.
 				if pow10[k-1] > maxRange {
 					return parseIntegerRest(s, kind, maxRange, 1)
 				}
@@ -290,18 +287,14 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 	}
 
-	// A uint64 holds 19 digits and the 20 of its largest values, so the range is checked once,
-	// at the end.
-	//
-	// The helpers below are called in the condition of an if or inside an expression: a line
-	// that is a call of an inlined helper and nothing else leaves a one-byte no-op behind, the
-	// mark of where the call was.
+	// A uint64 holds any 19 digits, and 20 for its largest values, so the range is checked once,
+	// at the end. The helpers are called inside a condition or a larger expression for the reason
+	// that EqualFold gives.
 	switch k := len(s); {
 	case k < 4:
-		// One to three digits in a straight line. A byte loop for them ends on a branch that
-		// depends on their number, which a caller with inputs of mixed lengths has mispredicted
-		// for it; here one and more than one are told apart, and the third digit is added
-		// without a branch.
+		// One to three digits, without a loop. A byte loop would end on a branch that depends
+		// on the length, which mispredicts for inputs of mixed lengths. Here the third digit
+		// is added without a branch.
 		if k == 0 {
 			goto empty
 		}
@@ -312,10 +305,10 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		if k == 1 {
 			return d, nil // 0 to 9 are in range of every type
 		}
-		// The last digit is s[k-1] for two and for three: of two it is the second one again.
+		// s[k-1] is the last digit of two or of three. With two digits it is the second one again.
 		second, last := uint64(s[1]-'0'), uint64(s[k-1]-'0')
 		if second > 9 || last > 9 {
-			goto syntax // at most two digits stand before the byte, which are in range of every type
+			goto syntax // at most two digits come before the byte, and those are in range of every type
 		}
 		n := d*10 + second
 		if k == 3 {
@@ -326,9 +319,9 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 		return n, nil
 	case k < 8:
-		// 4 to 7 digits: two 4-byte windows that overlap, tested one after the other, as a byte
-		// that is no digit mostly stands at the front, and then put into the top lanes of one
-		// word.
+		// 4 to 7 digits: two overlapping 4-byte windows. They are tested one after the
+		// other, because a non-digit is usually near the front, and then combined in the top
+		// lanes of one word.
 		var lo, hi uint32
 		var n uint64
 		if lo = load4(s, 0); !isFourDigits(lo) {
@@ -342,7 +335,7 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 		return n, nil
 	case k == 8:
-		// One word and nothing behind it, as a date without separators is.
+		// Exactly one word, such as a date without separators.
 		var w, n uint64
 		if w = swar.Load8(s, 0); !isEightDigits(w) {
 			goto stray
@@ -352,13 +345,13 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 		return n, nil
 	case k < 16:
-		// 9 to 15 digits: a word, and what stands behind it.
+		// 9 to 15 digits: one word and the rest.
 		var w, n uint64
 		if w = swar.Load8(s, 0); !isEightDigits(w) {
 			goto stray
 		}
 		if n = parse8Digits(w); k < 11 {
-			// One or two more digits, as a time in seconds has, cost less a byte at a time.
+			// One or two more digits, as in a time in seconds, cost less one byte at a time.
 			d := uint64(s[k-1] - '0')
 			if d > 9 {
 				goto stray
@@ -372,7 +365,7 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 			}
 			n = n*10 + d
 		} else {
-			// Three to seven are the last word, which starts with digits already read.
+			// Three to seven more are read as the last word, which starts with digits already read.
 			if w = swar.Load8(s, k-8); !isEightDigits(w) {
 				goto stray
 			}
@@ -383,7 +376,7 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 		return n, nil
 	case k <= 20:
-		// 16 to 20 digits: two words, and up to four digits behind them.
+		// 16 to 20 digits: two words and up to four more digits.
 		var w, n uint64
 		if w = swar.Load8(s, 0); !isEightDigits(w) {
 			goto stray
@@ -397,7 +390,7 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 				goto stray
 			}
 			if w = parse8Lanes((w - digitZeros) & tailLanes[(k-16)&7]); k == 20 {
-				// The one length at which digits can leave a uint64.
+				// 20 digits, the only length that can overflow a uint64.
 				hi, lo := bits.Mul64(n, pow10[4])
 				sum, carry := bits.Add64(lo, w, 0)
 				if hi|carry != 0 {
@@ -426,26 +419,25 @@ func parseInteger[S byteSeq](s S, kind intKind, maxRange uint64) (uint64, error)
 		}
 		return n, nil
 	}
-	// Over 20 bytes, which are a number with zeros in front.
+	// Over 20 bytes, which only leading zeros keep in range.
 	return parseIntegerRest(s, kind, maxRange, 0)
 
 strayIn7:
-	// A byte that is no digit, in 4 to 7 bytes: behind at most six digits, which are in range of
-	// every type of 32 bits and more.
+	// A non-digit in 4 to 7 bytes. At most six digits come before it, and those are in range of
+	// every type of 32 bits or more.
 	if maxRange >= 999999 {
 		goto syntax
 	}
 stray:
-	// A byte that is no digit, in 4 to 20 bytes. strconv reads the digits as the unsigned type of
-	// the same width, and reports those above it before the byte behind them: this is a syntax
-	// error for sure only where the digits before that byte are too few to be out of range.
+	// A non-digit in 4 to 20 bytes. strconv reads the digits as the unsigned type of the same
+	// width and reports a range error before it reaches the bad byte. So this is certain to be a
+	// syntax error only if the digits before that byte are too few to be out of range.
 	if d := uint(len(s) - 1); d >= uint(len(pow10)) || pow10[d] > maxRange {
 		return parseIntegerRest(s, kind, maxRange, 0)
 	}
-	// ParseInt's errors are made here, with its name as the constant it is. Those of the other
-	// parsers are made behind a call, which takes what it needs as its arguments: made here,
-	// they would have the kind kept for after the allocation, by a store at the top of every
-	// call of this function.
+	// ParseInt's errors are built here, with its name as a constant. The other parsers' errors are
+	// built behind a call that takes what it needs as arguments. Building them here would keep kind
+	// alive across the allocation, which costs a store at the top of every call of this function.
 syntax:
 	if kind == kindInt64 {
 		return 0, &strconv.NumError{Func: "ParseInt", Num: string(s), Err: strconv.ErrSyntax}
@@ -463,12 +455,9 @@ tooBig:
 	return 0, numError(kind, s, strconv.ErrRange)
 }
 
-// intError is the error of kind's parser for the input num. The name is stored in the arm of
-// a switch, as the constant that it is there: the garbage collector, which while it marks has
-// every store of a pointer reported to it, does not have to hear of one that points into the
-// program's read-only data, and a name that was looked up in a table is a pointer like any
-// other to the compiler. That is 0.4 ns of an error on average, and what a lone sign took the
-// 16-bit, 32-bit and native parsers longer than the loops they replaced.
+// intError is the error of kind's parser for the input num. Each case of the switch stores the
+// name as a constant, because a pointer into read-only data does not have to be reported to the
+// garbage collector while it marks. That saves 0.4 ns per error on average.
 func intError(kind intKind, num string, err error) *strconv.NumError {
 	e := &strconv.NumError{Num: num, Err: err}
 	switch kind {
@@ -496,10 +485,8 @@ func intError(kind intKind, num string, err error) *strconv.NumError {
 	return e
 }
 
-// emptyError is intError for an empty input, with the constant "" for it and not the input,
-// which is as empty but keeps the bytes that it is cut from alive: the garbage collector hears
-// neither of the name nor of the input. It is a call, as numError is, and not for ParseInt,
-// whose error for an empty input parseInteger makes itself.
+// emptyError is intError for an empty input. Num stays the constant "", because the input itself
+// would keep the bytes it was cut from alive. parseInteger builds ParseInt's error itself.
 //
 //go:noinline
 func emptyError(kind intKind) *strconv.NumError {
@@ -527,8 +514,8 @@ func emptyError(kind intKind) *strconv.NumError {
 	return e
 }
 
-// addDigits appends the digits s[i:] to n, and reports false at a byte that is not one. Its
-// callers leave it too few of them to overflow.
+// addDigits appends the digits s[i:] to n and reports false at the first non-digit. Its callers
+// never pass enough digits to overflow.
 func addDigits[S byteSeq](s S, i int, n uint64) (uint64, bool) {
 	for ; i < len(s); i++ {
 		c := s[i] - '0'
@@ -541,17 +528,16 @@ func addDigits[S byteSeq](s S, i int, n uint64) (uint64, bool) {
 }
 
 // numError is intError behind a call, so that parseInteger and parseIntegerRest do not have to
-// keep its arguments for it.
+// keep its arguments around.
 //
 //go:noinline
 func numError[S byteSeq](kind intKind, s S, err error) error {
 	return intError(kind, string(s), err)
 }
 
-// parseIntegerRest is strconv's reading of what parseInteger does not settle: an input of over 20
-// bytes, or of over 19 behind a sign, which is a number with zeros in front, and one with a byte
-// that is no digit behind enough digits to be out of range before it. i is 1 if s[0] is a sign,
-// which parseInteger has found out, and else 0.
+// parseIntegerRest gives strconv's result for what parseInteger does not settle: more digits than
+// it reads, which only leading zeros keep in range, and a non-digit after enough digits to be out
+// of range first. i is 1 if s[0] is a sign, else 0.
 func parseIntegerRest[S byteSeq](s S, kind intKind, maxRange uint64, i int) (uint64, error) {
 	neg, limit, digitsMax := false, maxRange, maxRange
 	if kind&kindSigned != 0 {
@@ -561,8 +547,8 @@ func parseIntegerRest[S byteSeq](s S, kind intKind, maxRange uint64, i int) (uin
 			limit++
 		}
 	}
-	// 8 digits a word while they cannot overflow: 16 behind any number of zeros, which are not
-	// counted. digits is never less than the digits that n has.
+	// Read 8 digits per word while they cannot overflow: 16 after any number of zeros, which
+	// are not counted. digits is never less than the number of digits in n.
 	var n uint64
 	digits := 0
 	for ; digits < 16 && len(s)-i >= 8; i += 8 {
@@ -574,7 +560,7 @@ func parseIntegerRest[S byteSeq](s S, kind intKind, maxRange uint64, i int) (uin
 			digits += 8
 		}
 	}
-	// Then 3 to 7 last ones as a word that overlaps what was read, if that many fit as well.
+	// Then the last 3 to 7 as one word that overlaps what was read, if that many still fit.
 	if left := len(s) - i; left >= 3 && left < 8 && len(s) >= 8 && digits+left <= 19 {
 		seen := uint64(1)<<(8*uint(8-left)) - 1
 		if w := swar.Load8(s, len(s)-8)&^seen | digitZeros&seen; isEightDigits(w) {
@@ -582,7 +568,7 @@ func parseIntegerRest[S byteSeq](s S, kind intKind, maxRange uint64, i int) (uin
 			i = len(s)
 		}
 	}
-	// And one at a time, with a test of each from the nineteenth on.
+	// Then one at a time, with an overflow test for each once 19 have been read.
 	for ; i < len(s); i++ {
 		c := s[i] - '0'
 		if c > 9 {
@@ -808,7 +794,7 @@ func parseLong[S byteSeq](bitSize int, s S) float64 {
 	return parseNormalized(bitSize, text)
 }
 
-// parseNormalized parses text strconv reads right; strconv keeps no reference to it,
+// parseNormalized parses text that strconv reads correctly. strconv keeps no reference to it,
 // and a range error gives +Inf.
 func parseNormalized(bitSize int, text []byte) float64 {
 	f, err := strconv.ParseFloat(unsafeconv.UnsafeString(text), bitSize)

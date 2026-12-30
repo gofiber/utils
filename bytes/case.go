@@ -4,23 +4,21 @@ import (
 	"github.com/gofiber/utils/v2/internal/caseconv"
 )
 
-// ToLower converts an ASCII byte slice to lower-case without modifying the input.
-// If b has no upper-case letter it is returned itself, not a copy, so a write to
-// the result then writes to b.
+// ToLower converts an ASCII byte slice to lower-case without modifying the input. If b
+// has no upper-case letter, b itself is returned, so writing to the result writes to b.
 func ToLower(b []byte) []byte {
 	return caseconv.ToLowerBytes(b)
 }
 
-// ToUpper converts an ASCII byte slice to upper-case without modifying the input.
-// If b has no lower-case letter it is returned itself, not a copy, so a write to
-// the result then writes to b.
+// ToUpper converts an ASCII byte slice to upper-case without modifying the input. If b
+// has no lower-case letter, b itself is returned, so writing to the result writes to b.
 func ToUpper(b []byte) []byte {
 	return caseconv.ToUpperBytes(b)
 }
 
-// Sub-word inputs convert in place here, not in caseconv: at these lengths the call
-// costs more than the table lookups. Delegating them measured +65%/+60% (benchstat
-// n=15, interleaved, Go 1.26, linux/amd64; the http-get cases reproduce it).
+// Inputs shorter than a word are converted here, because at these lengths a call
+// to caseconv costs more than the table lookups (+65%/+60%, benchstat n=15,
+// interleaved, Go 1.26, linux/amd64).
 
 // UnsafeToLower converts an ASCII byte slice to lower-case in-place.
 // The passed slice content is modified and the same slice is returned.

@@ -61,13 +61,13 @@ func scanControl[S byteSeq](s S, exempt byte) int {
 	return -1
 }
 
-// controlLanes flags the lanes of w below 0x20 or DEL, exactly per lane.
+// controlLanes flags the lanes of w that are below 0x20 or DEL. Every lane is exact.
 func controlLanes(w uint64) uint64 {
 	b := w & swar.LowSeven
 	return (^(b + (0x80-0x20)*swar.Ones) | (b + swar.Ones)) &^ w & swar.HighBits
 }
 
-// otherLanes flags the lanes of w that differ from lanes, exactly per lane.
+// otherLanes flags the lanes of w that differ from lanes. Every lane is exact.
 func otherLanes(w, lanes uint64) uint64 {
 	x := w ^ lanes
 	return ((x | swar.HighBits) - swar.Ones) | x

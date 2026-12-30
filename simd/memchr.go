@@ -134,11 +134,9 @@ func memchr3Generic(haystack []byte, needle1, needle2, needle3 byte) int {
 	return -1
 }
 
-// memchrPairGeneric: the caller guarantees offset >= 1 and len(haystack) >
-// offset. ANDing the two ZeroLanes masks never drops a real pair but loses
-// lane exactness (a flagged lane may be a false candidate below the first
-// pair), so candidates are re-verified scalar. The final window overlaps
-// already-checked positions, whose candidates just fail verification again.
+// memchrPairGeneric needs offset >= 1 and len(haystack) > offset. ANDing the
+// two ZeroLanes masks never drops a real pair, but a flagged lane may be a
+// false candidate, so each candidate is verified on its own.
 func memchrPairGeneric(haystack []byte, byte1, byte2 byte, offset int) int {
 	n := len(haystack)
 	if n-offset < swar.WordLen {

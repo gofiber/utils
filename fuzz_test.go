@@ -289,7 +289,8 @@ func FuzzParseIP(f *testing.F) {
 	})
 }
 
-// refGetMIME is the map-based lookup GetMIME's packed-key table replaced; its case fold is ASCII-only, like the original.
+// refGetMIME is a map-based lookup, as the reference for GetMIME's packed-key
+// table. Its case fold is ASCII-only too.
 func refGetMIME(extension string) string {
 	if extension == "" {
 		return ""

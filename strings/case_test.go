@@ -165,8 +165,8 @@ func Benchmark_ToLower(b *testing.B) {
 	}
 }
 
-// Benchmark_ToLower_Unchanged times what most calls are: an input with nothing to convert, of the
-// lengths a path, a host or a header value has.
+// Benchmark_ToLower_Unchanged times the usual call: an input with nothing to
+// convert, at the lengths of a path, a host or a header value.
 func Benchmark_ToLower_Unchanged(b *testing.B) {
 	for _, tc := range []struct{ name, input string }{
 		{"1B", "/"},
@@ -197,10 +197,8 @@ func Benchmark_ToLower_Unchanged(b *testing.B) {
 	}
 }
 
-// Test_Case_FirstChangePositions plants the single case-changing byte at
-// every position of every length up to 100, covering the caseconv scan's
-// 32-byte block loop, the word loop behind it, the overlapping tail, and the
-// identity path, against a byte-wise reference.
+// Test_Case_FirstChangePositions plants the single case-changing byte at every
+// position of every length up to 100 and compares with a byte-wise reference.
 func Test_Case_FirstChangePositions(t *testing.T) {
 	t.Parallel()
 	refLower := func(s string) string {

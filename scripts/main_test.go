@@ -39,8 +39,8 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 // writeMiniModule writes a one-benchmark module with no dependencies and no go directive, so go test
-// needs no network or toolchain. The benchmark sleeps: an empty body can measure 0 ns, and go test
-// then prints no ns/op.
+// needs no network or toolchain. The benchmark sleeps, because an empty body can measure 0 ns and go
+// test then prints no ns/op.
 func writeMiniModule(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {

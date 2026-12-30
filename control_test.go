@@ -104,7 +104,8 @@ func Benchmark_IndexControl(b *testing.B) {
 	_ = res
 }
 
-// Test_IndexControl_UnicodeParity holds the scans to unicode.IsControl on ASCII; the C1 range (U+0080-U+009F) is deliberately ignored.
+// Test_IndexControl_UnicodeParity compares the scans with unicode.IsControl on ASCII. The C1 range
+// (U+0080-U+009F) is deliberately ignored.
 func Test_IndexControl_UnicodeParity(t *testing.T) {
 	t.Parallel()
 	for b := range 256 {

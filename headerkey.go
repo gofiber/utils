@@ -8,8 +8,8 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// headerTokenTable flags the bytes valid in an HTTP header field name — the
-// RFC 9110 token alphabet, matching net/http's validHeaderFieldByte.
+// headerTokenTable flags the bytes allowed in an HTTP header field name: the
+// RFC 9110 token alphabet, as in net/http's validHeaderFieldByte.
 var headerTokenTable = buildHeaderTokenTable()
 
 func buildHeaderTokenTable() [256]bool {
@@ -29,24 +29,21 @@ func buildHeaderTokenTable() [256]bool {
 	return t
 }
 
-// CanonicalHeaderKey returns the canonical form of the HTTP header key:
-// the first letter and any letter following a hyphen upper-cased, the rest
-// lower-cased. The output matches net/http.CanonicalHeaderKey byte for
-// byte, including its guard: a key containing any byte outside the header
-// token alphabet is returned unchanged. Unlike the stdlib it accepts byte
-// slices as well as strings and allocates only when the key actually needs
-// rewriting — already-canonical keys, the overwhelmingly common case on
-// receive paths, are validated a word at a time and returned as-is
-// without the stdlib's canonical-key cache lookup.
+// CanonicalHeaderKey returns the canonical form of the HTTP header key: the first
+// letter and any letter after a hyphen in upper case, the rest in lower case. The
+// output is byte-identical to net/http.CanonicalHeaderKey, which also returns a key
+// unchanged if any of its bytes is outside the header token alphabet. It accepts
+// byte slices as well as strings and allocates only when the key needs rewriting.
 func CanonicalHeaderKey[S byteSeq](key S) S {
 	n := len(key)
 	if n < 4 {
 		return canonicalHeaderKeyTable(key)
 	}
-	// Keys of letters, digits and hyphens, as nearly all are, are checked a word at a time; any
-	// other byte hands the key to the table loop.
+	// Nearly all keys are letters, digits and hyphens and are checked a word at
+	// a time. Any other byte sends the key to the table loop.
 	if n < 8 {
-		// One word, the lanes past the key zero: two 4-byte windows, alike where they overlap.
+		// Two 4-byte windows make one word, with zeros in the lanes past the
+		// key. Where the windows overlap, they hold the same bytes.
 		w := uint64(load4(key, 0)) | uint64(load4(key, n-4))<<(8*(n-4))
 		letter := swar.MatchRangeMask(w|caseBitLanes, 'a', 'z')
 		hyphen := swar.MatchByteMask(w, '-')
@@ -84,10 +81,11 @@ func CanonicalHeaderKey[S byteSeq](key S) S {
 	return rewriteHeaderKey(key)
 }
 
-// headerKeyStart marks lane 0 as following a hyphen, which the start of a key counts as.
+// headerKeyStart marks lane 0 as if it followed a hyphen, for the start of a key.
 const headerKeyStart = 0x80
 
-// headerKeyAfter is headerKeyStart if the word of key at p starts the key or follows a hyphen.
+// headerKeyAfter returns headerKeyStart if the word of key at p starts the key
+// or follows a hyphen, else 0.
 func headerKeyAfter[S byteSeq](key S, p int) uint64 {
 	if p > 0 && key[p-1] != '-' {
 		return 0
@@ -95,16 +93,17 @@ func headerKeyAfter[S byteSeq](key S, p int) uint64 {
 	return headerKeyStart
 }
 
-// headerKeyWrong flags the lanes of w that hold a letter in the wrong case, given its letter
-// and hyphen lanes and headerKeyAfter of it.
+// headerKeyWrong flags the lanes of w that hold a letter in the wrong case. letter
+// and hyphen flag the lanes with those bytes, and after comes from headerKeyAfter.
 func headerKeyWrong(w, letter, hyphen, after uint64) uint64 {
-	// w<<2 moves the case bit to the top of its lane: set for a lower-case letter, which is
-	// wrong exactly where the lane follows a hyphen.
+	// w<<2 moves the case bit to the top of its lane, where it is set for a
+	// lower-case letter. That is wrong exactly where the lane follows a hyphen.
 	return letter &^ (w<<2 ^ (hyphen<<8 | after))
 }
 
-// rewriteHeaderKey returns the canonical copy of a key of 8 bytes or more, all letters, digits
-// and hyphens: flipping the case bit of the wrong lanes is the whole rewrite.
+// rewriteHeaderKey returns a canonical copy of a key of 8 bytes or more that
+// holds only letters, digits and hyphens. All it has to do is flip the case bit
+// of the wrong lanes.
 func rewriteHeaderKey[S byteSeq](key S) S {
 	n := len(key)
 	buf := make([]byte, n)
@@ -117,13 +116,14 @@ func rewriteHeaderKey[S byteSeq](key S) S {
 			break
 		}
 	}
-	// The zero-copy view is sound: buf is uniquely owned here and is never
-	// written again, which is what the string instantiation requires.
+	// Viewing buf as a string is safe here: nothing else holds it, and it is
+	// never written again.
 	return unsafeconv.Seq[S](buf)
 }
 
-// canonicalHeaderKeyTable is CanonicalHeaderKey a byte at a time, for keys with a token byte
-// other than a letter, a digit or a hyphen, or with a byte that is no token at all.
+// canonicalHeaderKeyTable is CanonicalHeaderKey one byte at a time. It takes
+// keys under 4 bytes, keys with a token byte other than a letter, digit or
+// hyphen, and keys with a byte that is not a token byte at all.
 func canonicalHeaderKeyTable[S byteSeq](key S) S {
 	upper := true
 	fix := -1
@@ -154,7 +154,7 @@ func canonicalHeaderKeyTable[S byteSeq](key S) S {
 		buf[i] = c
 		upper = c == '-'
 	}
-	// The zero-copy view is sound: buf is uniquely owned here and is never
-	// written again, which is what the string instantiation requires.
+	// Viewing buf as a string is safe here: nothing else holds it, and it is
+	// never written again.
 	return unsafeconv.Seq[S](buf)
 }

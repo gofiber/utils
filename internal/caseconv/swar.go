@@ -6,23 +6,21 @@ import (
 	"github.com/gofiber/utils/v2/swar"
 )
 
-// Words move through encoding/binary, which measures ~9% faster than swar.Load8/Store8 in the
-// in-place loops (benchstat -count=10, Go 1.25, Apple M2 Pro); the lane order is identical.
+// Words are loaded and stored with encoding/binary, which measures ~9% faster than
+// swar.Load8/Store8 in the in-place loops (benchstat -count=10, Go 1.25, Apple M2 Pro). The
+// lane order is the same.
 
 // WordLen is the SWAR word width in bytes, and the minimum length worth a call.
 const WordLen = swar.WordLen
 
-// ToLowerFrom returns a lower-cased copy of src. first must not be above the
-// index of the first byte to convert, as FirstUpperIndex gives it: 0 <= first <
-// len(src), and a larger one silently mis-converts. A smaller one only converts
-// more of what a plain copy would do. len(src) >= WordLen. src is only read, so
+// ToLowerFrom returns a lower-cased copy of src, which must have at least WordLen bytes.
+// Conversion starts at first, which must be in [0, len(src)) and not above the index of the first
+// byte to convert (see FirstUpperIndex). A larger one silently mis-converts. src is only read, so
 // it may alias a string.
 //
-// The words are assembled from their bytes and swar.ToLowerWord is written out, so that every
-// line of the loop computes what it stores. A line that only calls inlined helpers, as
-// PutUint64(d, ToLowerWord(Uint64(s))) is, leaves a one-byte no-op for each of the three calls:
-// twelve a round of four words, close enough together for the speed of the loop to depend on
-// the address that the function was linked at.
+// The words are assembled from their bytes and swar.ToLowerWord is written out. Calls of inlined
+// helpers would leave twelve one-byte no-ops per round of four words (see upperBits), enough for
+// the loop's speed to depend on the address the function was linked at.
 func ToLowerFrom(src []byte, first int) []byte {
 	const (
 		ge = (0x80 - 'A') * swar.Ones
@@ -56,8 +54,8 @@ func ToLowerFrom(src []byte, first int) []byte {
 	if i == n {
 		return dst
 	}
-	// The overlapping tail word may re-cover bytes below first; harmless only
-	// because the fold leaves every byte under first unchanged.
+	// The overlapping tail word may cover bytes below first again. That is harmless only
+	// because the fold leaves every byte below first unchanged.
 	w := (*[WordLen]byte)(src[n-WordLen:])
 	w0 := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
 	l0 := w0 & swar.LowSeven
@@ -136,11 +134,11 @@ func FirstUpperIndex(b []byte) int {
 	return -1
 }
 
-// firstUpperLong is FirstUpperIndex for 32 bytes and more, which the converters call themselves
-// for what they know to be longer.
+// firstUpperLong is FirstUpperIndex for 32 bytes or more. The converters call it directly when
+// they know that their input is longer than that.
 func firstUpperLong(b []byte) int {
-	// swar.MatchRangeMask(w, 'A', 'Z') and the loads of the words, written out: as calls they are
-	// inlined, but each leaves a no-op in the loop, nine in all for the four words.
+	// swar.MatchRangeMask(w, 'A', 'Z') and the word loads are written out here. As calls they
+	// would be inlined, but each would leave a no-op in the loop, nine in all for the four words.
 	const (
 		ge = (0x80 - 'A') * swar.Ones
 		gt = (0x80 - 'Z' - 1) * swar.Ones
@@ -150,7 +148,7 @@ func firstUpperLong(b []byte) int {
 	if m := swar.MatchRangeMask(binary.LittleEndian.Uint64(b[0:8]), 'A', 'Z'); m != 0 {
 		return swar.FirstLane(m)
 	}
-	// Four words per branch, and one test of the top bits of the four.
+	// Four words per branch, with one test of all their top bits.
 	i := 8
 	for ; i <= n-32; i += 32 {
 		w := (*[32]byte)(b[i : i+32])
@@ -270,8 +268,8 @@ func ToUpperInPlace(b []byte) {
 
 // firstLowerLong mirrors firstUpperLong.
 func firstLowerLong(b []byte) int {
-	// swar.MatchRangeMask(w, 'a', 'z') and the loads of the words, written out: as calls they are
-	// inlined, but each leaves a no-op in the loop, nine in all for the four words.
+	// swar.MatchRangeMask(w, 'a', 'z') and the word loads are written out here. As calls they
+	// would be inlined, but each would leave a no-op in the loop, nine in all for the four words.
 	const (
 		ge = (0x80 - 'a') * swar.Ones
 		gt = (0x80 - 'z' - 1) * swar.Ones
@@ -281,7 +279,7 @@ func firstLowerLong(b []byte) int {
 	if m := swar.MatchRangeMask(binary.LittleEndian.Uint64(b[0:8]), 'a', 'z'); m != 0 {
 		return swar.FirstLane(m)
 	}
-	// Four words per branch, and one test of the top bits of the four.
+	// Four words per branch, with one test of all their top bits.
 	i := 8
 	for ; i <= n-32; i += 32 {
 		w := (*[32]byte)(b[i : i+32])
